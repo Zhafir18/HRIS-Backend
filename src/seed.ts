@@ -7,6 +7,12 @@ import { Users } from './entity/users.entity';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 
+// Password default hanya untuk pemakaian lokal. Saat seed ke database publik
+// (mis. Neon untuk demo), wajib isi env SEED_PASSWORD dengan password yang kuat.
+const DEFAULT_SEED_PASSWORD = 'password123';
+const seedPassword =
+  (process.env.SEED_PASSWORD || '').trim() || DEFAULT_SEED_PASSWORD;
+
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(AppModule);
 
@@ -54,7 +60,13 @@ async function bootstrap() {
   }
 
   // 3. Seed Users
-  const password = await bcrypt.hash('password123', 10);
+  if (!(process.env.SEED_PASSWORD || '').trim()) {
+    console.warn(
+      'SEED_PASSWORD tidak diisi, memakai password default yang hanya layak untuk lokal. ' +
+        'Isi SEED_PASSWORD dengan password kuat sebelum menjalankan seed ke database publik.',
+    );
+  }
+  const password = await bcrypt.hash(seedPassword, 10);
   
   const users = [
     {

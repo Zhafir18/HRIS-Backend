@@ -1,0 +1,81 @@
+# Render Blueprint untuk HRIS Backend (demo).
+# Semua nilai rahasia TIDAK ditulis di file ini: diisi manual di dashboard Render
+# saat Blueprint dijalankan pertama kali (entri dengan sync: false).
+# Panduan lengkap: lihat DEPLOY.md.
+services:
+  - type: web
+    name: hris-backend
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    branch: main
+    autoDeploy: true
+    envVars:
+      # ---- Aplikasi ----
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "5000"
+
+      # ---- Database (Neon PostgreSQL) ----
+      - key: DB_TYPE
+        value: postgres
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_SSL
+        value: "true"
+      # Peringatan: synchronize membuat TypeORM menyelaraskan skema otomatis dan
+      # bisa menghapus kolom/data bila entity berubah. Aman untuk demo saja.
+      - key: DB_SYNCHRONIZE
+        value: "true"
+
+      # ---- Absensi ----
+      # Filesystem Render free tier tidak permanen, jadi foto disimpan di database.
+      - key: PHOTO_STORAGE
+        value: database
+
+      # ---- Email (Brevo via HTTP API; port SMTP diblokir di Render) ----
+      - key: MAIL_DRIVER
+        value: brevo
+
+      # ---- Cookie (frontend Vercel dan backend Render beda domain) ----
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: COOKIE_SECURE
+        value: "true"
+
+      # ---- Auth ----
+      - key: JWT_SECRET_KEY
+        generateValue: true
+
+      # ---- Chatbot ----
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash
+
+      # ---- Disi nilai saat membuat Blueprint (sync: false) ----
+      # Host koneksi langsung Neon (non-pooled, tanpa akhiran "-pooler").
+      - key: DB_HOST
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_DATABASE
+        sync: false
+      # API key Brevo v3 (diawali "xkeysib-"), BUKAN SMTP key.
+      - key: BREVO_API_KEY
+        sync: false
+      # Alamat pengirim yang sudah diverifikasi di Brevo.
+      - key: MAIL_FROM
+        sync: false
+      # API key Gemini dari Google AI Studio.
+      - key: GEMINI_API_KEY
+        sync: false
+      # URL Vercel, isi setelah frontend ter-deploy (lalu redeploy).
+      - key: CORS_ORIGIN
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
