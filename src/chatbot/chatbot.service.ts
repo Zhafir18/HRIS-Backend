@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
-const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash';
 const CHATBOT_ERROR_MESSAGE =
   'Maaf, asisten HRIS sedang tidak dapat dihubungi. Silakan coba beberapa saat lagi.';
 
