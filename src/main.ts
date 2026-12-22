@@ -26,6 +26,7 @@ async function bootstrap() {
     new ResponseInterceptor(),
     new ClassSerializerInterceptor(app.get(Reflector))
   );
-  await app.listen(process.env.PORT ?? 5000);
+  // Dengarkan di semua interface agar bisa diakses dari luar container (Render/Docker).
+  await app.listen(process.env.PORT ?? 5000, '0.0.0.0');
 }
 bootstrap();

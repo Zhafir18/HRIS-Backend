@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { TypeOrmModule, TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { Users } from './entity/users.entity';
 import { UsersModule } from './users/users.module';
 import { RolesModule } from './roles/roles.module';
@@ -25,6 +25,12 @@ import { Salary } from './entity/salary.entity';
 import { SalaryModule } from './salary/salary.module';
 import { ChatbotModule } from './chatbot/chatbot.module';
 
+// Nilai env selalu berupa string, sehingga "false" harus dipetakan ke false.
+const isEnvTrue = (value?: string): boolean =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase() === 'true';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -32,18 +38,22 @@ import { ChatbotModule } from './chatbot/chatbot.module';
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        type: configService.get<any>('DB_TYPE'),
+      useFactory: (configService: ConfigService): TypeOrmModuleOptions => ({
+        type: (configService.get<string>('DB_TYPE') || 'postgres') as 'postgres',
         host: configService.get<string>('DB_HOST'),
-        port: configService.get<number>('DB_PORT'),
+        port: Number(configService.get<string>('DB_PORT')) || 5432,
         username: configService.get<string>('DB_USERNAME'),
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_DATABASE'),
         entities: [Users, Roles, Attendance, Department, Office, LeaveRequest, Notification, Salary],
-        synchronize: configService.get<boolean>('DB_SYNCHRONIZE'),
-        options: {
-          encrypt: false,
-        },
+        synchronize: isEnvTrue(configService.get<string>('DB_SYNCHRONIZE')),
+        // Neon (dan sebagian besar Postgres terkelola) mewajibkan SSL.
+        // rejectUnauthorized: false dipakai khusus untuk lingkungan demo karena
+        // menonaktifkan verifikasi sertifikat TLS (rawan MITM). Untuk produksi
+        // nyata, sebaiknya sertifikat diverifikasi (mis. pakai CA Neon).
+        ssl: isEnvTrue(configService.get<string>('DB_SSL'))
+          ? { rejectUnauthorized: false }
+          : undefined,
       }),
     }),
     UsersModule,
