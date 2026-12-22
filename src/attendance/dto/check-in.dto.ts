@@ -1,4 +1,12 @@
-import { IsString, IsNumber, IsOptional, MaxLength, Min, Max } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsNotEmpty,
+  IsOptional,
+  MaxLength,
+  Min,
+  Max,
+} from 'class-validator';
 
 export class CheckInDto {
   @IsNumber()
@@ -15,6 +23,9 @@ export class CheckInDto {
   @MaxLength(100)
   location: string;
 
+  // Bisa berupa nama file (PHOTO_STORAGE=disk) atau data URL base64
+  // (PHOTO_STORAGE=database), jadi ukuran dibatasi di AttendanceService.
   @IsString()
+  @IsNotEmpty()
   face_recognition: string;
 }

@@ -4,6 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
 import { Attendance, AttendanceStatus, WorkMode } from 'src/entity/attendance.entity';
 import { Office } from 'src/entity/office.entity';
@@ -11,14 +12,85 @@ import { PaginatedResult } from 'src/common/pagination.dto';
 import * as fs from 'fs';
 import * as path from 'path';
 
+type PhotoStorage = 'disk' | 'database';
+
+const PHOTO_ASSET_PREFIX = '/assets/face_recognition/';
+const MAX_PHOTO_BYTES = 1_500_000;
+const DEFAULT_PHOTO_MIME = 'data:image/jpeg;base64,';
+const ALLOWED_DATA_URL = /^data:image\/(jpeg|png|webp);base64,/i;
+const BASE64_PAYLOAD = /^[A-Za-z0-9+/]+={0,2}$/;
+
 @Injectable()
 export class AttendanceService {
+  private readonly photoStorage: PhotoStorage;
+
   constructor(
     @InjectRepository(Attendance)
     private readonly attendanceRepository: Repository<Attendance>,
     @InjectRepository(Office)
     private readonly officeRepository: Repository<Office>,
-  ) {}
+    private readonly configService: ConfigService,
+  ) {
+    const rawStorage = (this.configService.get<string>('PHOTO_STORAGE') || 'disk')
+      .trim()
+      .toLowerCase();
+    if (rawStorage === 'disk' || rawStorage === 'database') {
+      this.photoStorage = rawStorage;
+    } else {
+      console.warn(
+        `PHOTO_STORAGE "${rawStorage}" tidak dikenal, memakai "disk".`,
+      );
+      this.photoStorage = 'disk';
+    }
+  }
+
+  /**
+   * Nilai data URL (mode database) dan URL http(s) dikembalikan apa adanya;
+   * hanya nama file lama yang diubah menjadi path /assets/face_recognition/.
+   */
+  private toPublicPhoto(value: string): string {
+    if (value.startsWith('data:') || /^https?:\/\//i.test(value)) {
+      return value;
+    }
+    return `${PHOTO_ASSET_PREFIX}${value}`;
+  }
+
+  /**
+   * Normalisasi foto inline (base64 / data URL) untuk mode PHOTO_STORAGE=database.
+   */
+  private normalizeInlinePhoto(input: string): string {
+    const value = input.trim();
+    if (!value) {
+      throw new BadRequestException('Foto absensi kosong');
+    }
+
+    let dataUrl = value;
+    if (!value.startsWith('data:')) {
+      dataUrl = `${DEFAULT_PHOTO_MIME}${value}`;
+    } else if (!ALLOWED_DATA_URL.test(value)) {
+      throw new BadRequestException(
+        'Format foto tidak didukung (gunakan JPEG, PNG, atau WebP base64)',
+      );
+    }
+
+    const payload = dataUrl
+      .slice(dataUrl.indexOf(',') + 1)
+      .replace(/\s+/g, '');
+    if (payload !== dataUrl.slice(dataUrl.indexOf(',') + 1)) {
+      dataUrl = dataUrl.slice(0, dataUrl.indexOf(',') + 1) + payload;
+    }
+    const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0;
+    const size = Math.floor((payload.length * 3) / 4) - padding;
+
+    if (size > MAX_PHOTO_BYTES) {
+      throw new BadRequestException('Foto absensi terlalu besar (maks 1.5 MB)');
+    }
+    if (!BASE64_PAYLOAD.test(payload)) {
+      throw new BadRequestException('Format foto tidak valid');
+    }
+
+    return dataUrl;
+  }
 
   private calculateDistance(lat1: number, lon1: number, lat2: number, lon2: number): number {
     const R = 6371e3; // metres
@@ -54,7 +126,7 @@ export class AttendanceService {
     }
 
     if (attendance && attendance.face_recognition) {
-      attendance.face_recognition = `/assets/face_recognition/${attendance.face_recognition}`;
+      attendance.face_recognition = this.toPublicPhoto(attendance.face_recognition);
     }
     return attendance;
   }
@@ -100,22 +172,26 @@ export class AttendanceService {
     }
 
     if (data.face_recognition && typeof data.face_recognition === 'string') {
-      const base64Data = (data.face_recognition as any as string).replace(
-        /^data:image\/\w+;base64,/,
-        '',
-      );
-      
-      const fileName = `attendance_${user_id}_${Date.now()}.png`;
-      const uploadDir = path.join(process.cwd(), 'assets', 'face_recognition');
-      
-      if (!fs.existsSync(uploadDir)) {
-        fs.mkdirSync(uploadDir, { recursive: true });
+      if (this.photoStorage === 'database') {
+        data.face_recognition = this.normalizeInlinePhoto(data.face_recognition);
+      } else {
+        const base64Data = (data.face_recognition as any as string).replace(
+          /^data:image\/\w+;base64,/,
+          '',
+        );
+
+        const fileName = `attendance_${user_id}_${Date.now()}.png`;
+        const uploadDir = path.join(process.cwd(), 'assets', 'face_recognition');
+
+        if (!fs.existsSync(uploadDir)) {
+          fs.mkdirSync(uploadDir, { recursive: true });
+        }
+
+        const filePath = path.join(uploadDir, fileName);
+        fs.writeFileSync(filePath, base64Data, 'base64');
+
+        data.face_recognition = fileName;
       }
-      
-      const filePath = path.join(uploadDir, fileName);
-      fs.writeFileSync(filePath, base64Data, 'base64');
-      
-      data.face_recognition = fileName;
     }
 
     const newData = this.attendanceRepository.create({
@@ -130,7 +206,7 @@ export class AttendanceService {
 
     const saved = await this.attendanceRepository.save(newData);
     if (saved.face_recognition) {
-      saved.face_recognition = `/assets/face_recognition/${saved.face_recognition}`;
+      saved.face_recognition = this.toPublicPhoto(saved.face_recognition);
     }
     return saved;
   }
@@ -226,7 +302,7 @@ export class AttendanceService {
 
     const formattedData = data.map((item) => {
       if (item.face_recognition) {
-        item.face_recognition = `/assets/face_recognition/${item.face_recognition}`;
+        item.face_recognition = this.toPublicPhoto(item.face_recognition);
       }
       return item;
     });
