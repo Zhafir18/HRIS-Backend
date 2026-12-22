@@ -18,6 +18,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         (request) => {
           return request?.cookies?.access_token;
         },
+        ExtractJwt.fromAuthHeaderAsBearerToken(),
       ]),
       secretOrKey: configService.get<string>('JWT_SECRET_KEY')!,
     });
