@@ -68,6 +68,9 @@ export class LeaveService {
   /** What a request would cost, and why it would be refused. Saves nothing. */
   async preview(userId: string, data: LeavePeriodDto) {
     const user = await this.users.findOneOrFail({ where: { id: userId } });
+    const periodProblem = this.periodProblem(data);
+    if (periodProblem) return { work_days: 0, remaining_after: null, problem: periodProblem };
+
     const input = (await this.balances.load([user])).get(userId)!;
     let problem: string | null = null;
     try {
@@ -79,13 +82,10 @@ export class LeaveService {
 
     const endYear = yearOf(data.end_date);
     const usesQuota = data.type === LeaveType.ANNUAL && endYear >= input.firstYear;
-    // The check above explains a range that is too long to calculate.
-    const isCountable = endYear <= currentYear() + 1;
     const leaves = [...input.leaves, { ...data, approved: false }];
     return {
-      work_days: isCountable ? workDays(data, input.holidays).length : 0,
-      remaining_after:
-        usesQuota && isCountable ? balanceFor({ ...input, leaves }, endYear).remaining : null,
+      work_days: workDays(data, input.holidays).length,
+      remaining_after: usesQuota ? balanceFor({ ...input, leaves }, endYear).remaining : null,
       problem,
     };
   }
@@ -120,7 +120,11 @@ export class LeaveService {
 
       // Same lock as a new request, so decisions and requests run one by one.
       const user = await this.lockUser(manager, found.user_id);
-      const leave = await manager.findOne(LeaveRequest, { where: { id } });
+      // Locking the request too makes a cancellation wait, or be seen here.
+      const leave = await manager.findOne(LeaveRequest, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!leave) throw new NotFoundException('Leave request not found');
 
       if (!isAdmin) {
@@ -131,9 +135,9 @@ export class LeaveService {
       }
 
       const previous = leave.status;
-      if (previous === LeaveStatus.REJECTED && data.status === LeaveStatus.APPROVED) {
-        // A rejected request no longer holds its days, so they must still be free.
-        await this.check(manager, user, leave);
+      if (previous !== LeaveStatus.APPROVED && data.status === LeaveStatus.APPROVED) {
+        // The quota, holidays or other requests may have changed since it was sent.
+        await this.check(manager, user, leave, leave.id);
       }
       leave.status = data.status;
       if (data.admin_notes) leave.admin_notes = data.admin_notes;
@@ -164,18 +168,12 @@ export class LeaveService {
     manager: EntityManager,
     user: Users,
     { start_date, end_date, type }: DateRange & { type: LeaveType },
+    ownId?: string,
   ): Promise<void> {
-    if (end_date < start_date) {
-      throw new BadRequestException('The end date must be on or after the start date');
-    }
-    const lastYear = currentYear() + 1;
-    if (yearOf(end_date) > lastYear) {
-      throw new BadRequestException(`Leave can be requested up to 31 December ${lastYear}`);
-    }
-    const isTooLong = Date.parse(end_date) - Date.parse(start_date) > 366 * 24 * 60 * 60 * 1000;
-    if (isTooLong) throw new BadRequestException('A request can cover at most one year');
+    const periodProblem = this.periodProblem({ start_date, end_date });
+    if (periodProblem) throw new BadRequestException(periodProblem);
 
-    const input = (await this.balances.load([user], manager)).get(user.id)!;
+    const input = (await this.balances.load([user], manager, ownId)).get(user.id)!;
     if (workDays({ start_date, end_date }, input.holidays).length === 0) {
       throw new BadRequestException('These dates have no working days');
     }
@@ -183,6 +181,7 @@ export class LeaveService {
     const overlap = await manager.findOne(LeaveRequest, {
       where: {
         user_id: user.id,
+        ...(ownId ? { id: Not(ownId) } : {}),
         status: In([LeaveStatus.PENDING, LeaveStatus.APPROVED]),
         start_date: LessThanOrEqual(end_date),
         end_date: MoreThanOrEqual(start_date),
@@ -198,9 +197,17 @@ export class LeaveService {
     const shortage = findShortage(input, { start_date, end_date });
     if (shortage) {
       throw new BadRequestException(
-        `Not enough annual leave: ${plural(-shortage.remaining)} over your ${shortage.year} balance`,
+        `Not enough annual leave: ${plural(-shortage.remaining)} over the ${shortage.year} balance`,
       );
     }
+  }
+
+  private periodProblem({ start_date, end_date }: DateRange): string | null {
+    if (end_date < start_date) return 'The end date must be on or after the start date';
+    const lastYear = currentYear() + 1;
+    if (yearOf(end_date) > lastYear) return `Leave can be requested up to 31 December ${lastYear}`;
+    const isTooLong = Date.parse(end_date) - Date.parse(start_date) > 366 * 24 * 60 * 60 * 1000;
+    return isTooLong ? 'A request can cover at most one year' : null;
   }
 
   private async lockUser(manager: EntityManager, id: string): Promise<Users> {

@@ -24,7 +24,7 @@ describe('LeaveService', () => {
     findOne: jest.fn(async (entity, options) => {
       if (entity === Department) return findDepartment(options);
       if (entity === Users) return people[options.where.id];
-      if (entity === LeaveRequest) return options.where.id ? leave : overlap;
+      if (entity === LeaveRequest) return typeof options.where.id === 'string' ? leave : overlap;
     }),
   };
   const notifications = { create: jest.fn() };
@@ -84,10 +84,15 @@ describe('LeaveService', () => {
       await expect(service.updateStatus(actor('admin'), 'l1', reject)).resolves.toMatchObject(reject);
     });
 
-    it('checks the dates again when a rejected request is approved', async () => {
-      leave.status = LeaveStatus.REJECTED;
+    it.each([LeaveStatus.PENDING, LeaveStatus.REJECTED])('checks a %s request again on approval', async (status) => {
+      leave.status = status;
       overlap = { start_date: '2027-03-01', end_date: '2027-03-01' };
       await expect(service.updateStatus(actor('admin'), 'l1', approve)).rejects.toThrow(BadRequestException);
+
+      overlap = null;
+      leave.end_date = '2027-03-17';
+      await expect(service.updateStatus(actor('admin'), 'l1', approve)).rejects.toThrow('Not enough annual leave');
+      await expect(service.updateStatus(actor('admin'), 'l1', reject)).resolves.toMatchObject(reject);
     });
   });
 

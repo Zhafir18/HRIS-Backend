@@ -27,6 +27,13 @@ describe('workDays', () => {
   });
 });
 
+describe('workDays limits', () => {
+  it('stops counting after ten years for a mistyped date', () => {
+    const days = workDays(range('2026-12-01', '9999-12-31'), none);
+    expect(days.length).toBeLessThan(2700);
+  });
+});
+
 describe('balanceFor', () => {
   it('starts with 12 days', () => {
     expect(balanceFor(input(), 2027)).toEqual({

@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
-import { EntityManager, ILike, In, IsNull } from 'typeorm';
+import { EntityManager, ILike, In, IsNull, Not } from 'typeorm';
 import { wibDate } from 'src/common/wib-time';
 import { Holiday } from 'src/entity/holiday.entity';
 import { LeaveAllowance } from 'src/entity/leave-allowance.entity';
@@ -26,7 +26,11 @@ export class LeaveBalanceService {
   }
 
   /** Everything needed to calculate balances. Pass the manager inside a transaction. */
-  async load(employees: Employee[], manager = this.manager): Promise<Map<string, BalanceInput>> {
+  async load(
+    employees: Employee[],
+    manager = this.manager,
+    exceptLeaveId?: string,
+  ): Promise<Map<string, BalanceInput>> {
     const ids = employees.map(({ id }) => id);
     const holidays = await this.holidayDates(manager);
     const allowances = await manager.find(LeaveAllowance, { where: { user_id: In(ids) } });
@@ -35,6 +39,7 @@ export class LeaveBalanceService {
         user_id: In(ids),
         type: LeaveType.ANNUAL,
         status: In([LeaveStatus.PENDING, LeaveStatus.APPROVED]),
+        ...(exceptLeaveId ? { id: Not(exceptLeaveId) } : {}),
       },
     });
 

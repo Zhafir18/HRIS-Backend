@@ -1,6 +1,9 @@
 export const FIRST_QUOTA_YEAR = 2027;
 export const DEFAULT_QUOTA = 12;
 
+// Old requests were saved without limits, so one mistyped year could otherwise
+// keep the server counting for seconds. New requests are far shorter than this.
+const MAX_DAYS_COUNTED = 3660;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type DateRange = { start_date: string; end_date: string };
@@ -30,8 +33,9 @@ export const yearOf = (date: string): number => Number(date.slice(0, 4));
 /** Dates from start to end, without weekends and holidays. */
 export function workDays({ start_date, end_date }: DateRange, holidays: Set<string>): string[] {
   const days: string[] = [];
-  const end = Date.parse(end_date);
-  for (let time = Date.parse(start_date); time <= end; time += DAY_MS) {
+  const start = Date.parse(start_date);
+  const end = Math.min(Date.parse(end_date), start + MAX_DAYS_COUNTED * DAY_MS);
+  for (let time = start; time <= end; time += DAY_MS) {
     const day = new Date(time);
     const date = day.toISOString().slice(0, 10);
     const isWeekend = day.getUTCDay() === 0 || day.getUTCDay() === 6;
