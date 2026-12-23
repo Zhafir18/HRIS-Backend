@@ -1,12 +1,15 @@
-import { wibDate, wibHour } from 'src/common/wib-time';
+import { wibDate } from 'src/common/wib-time';
 import { Attendance, WorkMode } from 'src/entity/attendance.entity';
 import { LeaveRequest, LeaveType } from 'src/entity/leave-request.entity';
+import { OvertimeRequest } from 'src/entity/overtime-request.entity';
+import { DatedSchedule, isLate, scheduleFor } from 'src/work-schedule/schedule';
 
-const LATE_FROM_HOUR = 8;
 const HOUR_MS = 60 * 60 * 1000;
 
 export type RecapRecord = Pick<Attendance, 'log_in_time' | 'log_out_time' | 'work_mode'>;
 export type RecapLeave = Pick<LeaveRequest, 'start_date' | 'end_date' | 'type'>;
+
+export type RecapOvertime = Pick<OvertimeRequest, 'date' | 'hours'>;
 
 export type DayStatus =
   | 'Present'
@@ -42,6 +45,7 @@ export interface RecapSummary {
   worked_days_off: number;
   no_check_out: number;
   hours: number;
+  overtime_hours: number;
 }
 
 export interface RecapInput {
@@ -57,6 +61,9 @@ export interface RecapInput {
   records: RecapRecord[];
   /** Approved requests only. */
   leaves: RecapLeave[];
+  schedules: DatedSchedule[];
+  /** Approved requests only. */
+  overtime: RecapOvertime[];
 }
 
 export function monthDates(month: string): string[] {
@@ -70,7 +77,7 @@ const isWeekend = (date: string): boolean => [0, 6].includes(new Date(date).getU
 const round = (value: number): number => Math.round(value * 100) / 100;
 
 export function recapDays(input: RecapInput): RecapDay[] {
-  const { month, today, from, until, holidays, leaves } = input;
+  const { month, today, from, until, holidays, leaves, schedules } = input;
   const records = new Map<string, RecapRecord>();
   for (const record of input.records) {
     const date = wibDate(record.log_in_time);
@@ -95,7 +102,7 @@ export function recapDays(input: RecapInput): RecapDay[] {
     if (record) {
       if (isDayOff) status = 'Worked on day off';
       // Taken from the time: the stored status of old records can be wrong.
-      else status = wibHour(record.log_in_time) >= LATE_FROM_HOUR ? 'Late' : 'Present';
+      else status = isLate(record.log_in_time, scheduleFor(schedules, date)) ? 'Late' : 'Present';
     } else if (isDayOff) status = holiday !== null ? 'Holiday' : 'Weekend';
     else if (leave) status = 'Leave';
     else if (date === today) continue; // the day is not over yet
@@ -117,10 +124,16 @@ export function recapDays(input: RecapInput): RecapDay[] {
   return days;
 }
 
-export function summarize(days: RecapDay[]): RecapSummary {
+export function summarize(
+  days: RecapDay[],
+  { month, today, overtime }: Pick<RecapInput, 'month' | 'today' | 'overtime'>,
+): RecapSummary {
   const count = (matches: (day: RecapDay) => boolean) => days.filter(matches).length;
   const isPresent = ({ status }: RecapDay) => status === 'Present' || status === 'Late';
   const leaveOf = (type: LeaveType) => count((day) => day.status === 'Leave' && day.leave_type === type);
+
+  // Like the days: approved ahead of time, it counts once the date is there.
+  const worked = overtime.filter(({ date }) => date.startsWith(month) && date <= today);
 
   const present = count(isPresent);
   const leave_total = count(({ status }) => status === 'Leave');
@@ -142,5 +155,6 @@ export function summarize(days: RecapDay[]): RecapSummary {
     worked_days_off: count(({ status }) => status === 'Worked on day off'),
     no_check_out: count((day) => day.no_check_out),
     hours: round(days.reduce((total, { hours }) => total + (hours ?? 0), 0)),
+    overtime_hours: round(worked.reduce((total, { hours }) => total + hours, 0)),
   };
 }

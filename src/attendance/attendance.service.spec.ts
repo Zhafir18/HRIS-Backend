@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AttendanceStatus } from 'src/entity/attendance.entity';
+import { DEFAULT_SCHEDULE } from 'src/work-schedule/schedule';
 import { AttendanceService } from './attendance.service';
 
 describe('AttendanceService', () => {
@@ -10,6 +11,7 @@ describe('AttendanceService', () => {
     save: jest.fn(async (value) => value),
     findOne: jest.fn(),
   };
+  const schedules = { forDate: jest.fn() };
   let service: AttendanceService;
 
   beforeEach(() => {
@@ -17,12 +19,14 @@ describe('AttendanceService', () => {
     for (const method of ['where', 'andWhere', 'leftJoinAndSelect', 'orderBy', 'skip', 'take']) {
       qb[method] = jest.fn(() => qb);
     }
+    schedules.forDate.mockResolvedValue(DEFAULT_SCHEDULE);
     qb.getOne = jest.fn().mockResolvedValue(null);
     qb.getManyAndCount = jest.fn().mockResolvedValue([[], 0]);
     service = new AttendanceService(
       attendanceRepository as any,
       { find: jest.fn().mockResolvedValue([]) } as any,
       { get: () => 'database' } as any,
+      schedules as any,
     );
   });
 
@@ -49,6 +53,14 @@ describe('AttendanceService', () => {
     setNow(`2026-12-23T${time}:00+07:00`);
 
     await expect(service.checkIn('u1', {})).resolves.toMatchObject({ status });
+  });
+
+  it('uses the work hours of the WIB day', async () => {
+    setNow('2026-12-23T06:50:00+07:00');
+    schedules.forDate.mockResolvedValue({ start_time: '06:30', end_time: '15:00', grace_minutes: 20 });
+
+    await expect(service.checkIn('u1', {})).resolves.toMatchObject({ status: AttendanceStatus.TELAT });
+    expect(schedules.forDate).toHaveBeenCalledWith('2026-12-23');
   });
 
   it('looks for a check-in within the WIB day, also before 07:00', async () => {

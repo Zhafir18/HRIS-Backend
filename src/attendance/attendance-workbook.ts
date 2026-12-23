@@ -59,6 +59,7 @@ export async function buildWorkbook(employees: RecapEmployee[]): Promise<Buffer>
     { header: 'Worked on days off', key: 'worked_days_off', width: 12 },
     { header: 'No check-out', key: 'no_check_out', width: 11 },
     { header: 'Total hours', key: 'hours', width: 11, style: { numFmt: '0.00' } },
+    { header: 'Overtime hours', key: 'overtime_hours', width: 11, style: { numFmt: '0.00' } },
   ];
   for (const employee of employees) {
     const { leave, ...counts } = employee.summary;

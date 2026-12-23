@@ -10,7 +10,9 @@ import { Attendance, AttendanceStatus, WorkMode } from 'src/entity/attendance.en
 import { Office } from 'src/entity/office.entity';
 import { containsPattern } from 'src/common/like';
 import { PaginatedResult } from 'src/common/pagination.dto';
-import { wibDate, wibDayOf, wibDayRange, wibHour, wibRange } from 'src/common/wib-time';
+import { wibDate, wibDayOf, wibDayRange, wibRange } from 'src/common/wib-time';
+import { isLate } from 'src/work-schedule/schedule';
+import { WorkScheduleService } from 'src/work-schedule/work-schedule.service';
 import { CheckOutDto } from './dto/check-out.dto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -33,6 +35,7 @@ export class AttendanceService {
     @InjectRepository(Office)
     private readonly officeRepository: Repository<Office>,
     private readonly configService: ConfigService,
+    private readonly schedules: WorkScheduleService,
   ) {
     const rawStorage = (this.configService.get<string>('PHOTO_STORAGE') || 'disk')
       .trim()
@@ -180,13 +183,9 @@ export class AttendanceService {
       throw new BadRequestException('User sudah check-in hari ini');
     }
 
-    const batasJamMasuk = 8;
-    const jamMasuk = wibHour(now);
-
-    const status =
-      jamMasuk >= batasJamMasuk
-        ? AttendanceStatus.TELAT
-        : AttendanceStatus.TIDAK_TELAT;
+    const status = isLate(now, await this.schedules.forDate(wibDate(now)))
+      ? AttendanceStatus.TELAT
+      : AttendanceStatus.TIDAK_TELAT;
 
     let work_mode = WorkMode.WFH;
     if (data.latitude && data.longitude) {

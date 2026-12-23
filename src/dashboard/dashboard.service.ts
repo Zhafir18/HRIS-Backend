@@ -2,9 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, IsNull, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { Users } from '../entity/users.entity';
-import { Attendance, AttendanceStatus } from '../entity/attendance.entity';
+import { Attendance } from '../entity/attendance.entity';
 import { LeaveRequest, LeaveStatus } from '../entity/leave-request.entity';
 import { wibDate, wibDayRange } from '../common/wib-time';
+import { isLate } from '../work-schedule/schedule';
+import { WorkScheduleService } from '../work-schedule/work-schedule.service';
 
 @Injectable()
 export class DashboardService {
@@ -15,6 +17,7 @@ export class DashboardService {
     private readonly attendanceRepository: Repository<Attendance>,
     @InjectRepository(LeaveRequest)
     private readonly leaveRequestRepository: Repository<LeaveRequest>,
+    private readonly schedules: WorkScheduleService,
   ) {}
 
   async getDashboardStats() {
@@ -22,11 +25,11 @@ export class DashboardService {
     const { start, end } = wibDayRange(today);
     const active = { deleted_at: IsNull() };
 
-    const [totalEmployees, records, leaves] = await Promise.all([
+    const [totalEmployees, records, leaves, schedule] = await Promise.all([
       this.usersRepository.count({ where: active }),
       // Without the photos, which are large.
       this.attendanceRepository.find({
-        select: { id: true, user_id: true, log_in_time: true, status: true },
+        select: { id: true, user_id: true, log_in_time: true },
         where: { log_in_time: Between(start, end), user: active },
         order: { log_in_time: 'DESC' },
       }),
@@ -39,6 +42,7 @@ export class DashboardService {
           user: active,
         },
       }),
+      this.schedules.forDate(today),
     ]);
 
     // One per employee; the first check-in of the day comes last, so it stays.
@@ -46,7 +50,7 @@ export class DashboardService {
     return {
       totalEmployees,
       presentToday: firstCheckIns.length,
-      lateArrival: firstCheckIns.filter(({ status }) => status === AttendanceStatus.TELAT).length,
+      lateArrival: firstCheckIns.filter(({ log_in_time }) => isLate(log_in_time, schedule)).length,
       onLeave: new Set(leaves.map(({ user_id }) => user_id)).size,
     };
   }

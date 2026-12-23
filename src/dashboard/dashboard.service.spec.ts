@@ -11,7 +11,8 @@ describe('DashboardService', () => {
     const users = { count: jest.fn().mockResolvedValue(5) };
     const attendance = { find: jest.fn().mockResolvedValue(records) };
     const leave = { find: jest.fn().mockResolvedValue(leaves) };
-    const service = new DashboardService(users as any, attendance as any, leave as any);
+    const schedules = { forDate: async () => ({ start_time: '08:15', end_time: '17:00', grace_minutes: 15 }) };
+    const service = new DashboardService(users as any, attendance as any, leave as any, schedules as any);
     return { service, users, attendance, leave };
   };
 
@@ -35,9 +36,9 @@ describe('DashboardService', () => {
   it('counts each employee once, by the first check-in', async () => {
     const { service } = setup(
       [
-        { user_id: 'a', log_in_time: wib('09:00'), status: 'Late' },
-        { user_id: 'b', log_in_time: wib('08:30'), status: 'Late' },
-        { user_id: 'a', log_in_time: wib('07:00'), status: 'Normal' },
+        { user_id: 'a', log_in_time: wib('09:00') },
+        { user_id: 'b', log_in_time: wib('08:30') },
+        { user_id: 'a', log_in_time: wib('07:00') },
       ],
       [{ user_id: 'c' }, { user_id: 'c' }],
     );

@@ -8,7 +8,17 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 const toWib = (instant: Date) => new Date(instant.getTime() + WIB_OFFSET_MS);
 
-export const wibHour = (instant: Date): number => toWib(instant).getUTCHours();
+/** Clock time in WIB, as HH:mm. */
+export const wibTime = (instant: Date): string => toWib(instant).toISOString().slice(11, 16);
+
+/** The moment of a WIB date (YYYY-MM-DD) and clock time (HH:mm). */
+export const wibInstant = (date: string, time: string): Date => parseInstant(`${date}T${time}:00.000+07:00`);
+
+export function addDays(date: string, days: number): string {
+  const day = new Date(date);
+  day.setUTCDate(day.getUTCDate() + days);
+  return day.toISOString().slice(0, 10);
+}
 
 /** Calendar date in WIB, as YYYY-MM-DD. */
 export const wibDate = (instant: Date): string =>
