@@ -49,6 +49,19 @@ export class Attendance {
 
   @Column({ type: 'text', nullable: false })
   face_recognition: string;
+
+  // Older records have none of these: check-out used to overwrite the check-in place.
+  @Column({ type: 'decimal', precision: 10, scale: 8, nullable: true })
+  check_out_latitude: number | null;
+
+  @Column({ type: 'decimal', precision: 11, scale: 8, nullable: true })
+  check_out_longitude: number | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  check_out_location: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  check_out_photo: string | null;
   
   @Exclude()
   @Column({ type: 'timestamp', nullable: false, default: () => 'now()' })

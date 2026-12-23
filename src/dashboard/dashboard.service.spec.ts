@@ -1,33 +1,51 @@
+import { Between, IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { DashboardService } from './dashboard.service';
+
+const wib = (time: string) => new Date(`2026-12-23T${time}:00+07:00`);
 
 describe('DashboardService', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('counts attendance and leave for the WIB day', async () => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }).setSystemTime(new Date('2026-12-23T06:50:00+07:00'));
-    const query = () => {
-      const qb: any = { getCount: jest.fn().mockResolvedValue(1) };
-      qb.where = jest.fn(() => qb);
-      qb.andWhere = jest.fn(() => qb);
-      return qb;
-    };
-    const attendance = query();
-    const leave = query();
-    const service = new DashboardService(
-      { count: async () => 1 } as any,
-      { createQueryBuilder: () => attendance } as any,
-      { createQueryBuilder: () => leave } as any,
-    );
+  const setup = (records: object[] = [], leaves: object[] = []) => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }).setSystemTime(wib('06:50'));
+    const users = { count: jest.fn().mockResolvedValue(5) };
+    const attendance = { find: jest.fn().mockResolvedValue(records) };
+    const leave = { find: jest.fn().mockResolvedValue(leaves) };
+    const service = new DashboardService(users as any, attendance as any, leave as any);
+    return { service, users, attendance, leave };
+  };
 
+  it('counts active employees for the WIB day', async () => {
+    const { service, users, attendance, leave } = setup();
     await service.getDashboardStats();
 
-    for (const [, params] of attendance.where.mock.calls) {
-      expect(params).toEqual({
-        start: new Date('2026-12-23T00:00:00.000+07:00'),
-        end: new Date('2026-12-23T23:59:59.999+07:00'),
-      });
-    }
-    const today = leave.andWhere.mock.calls.map(([, params]) => params);
-    expect(today).toEqual([{ today: '2026-12-23' }, { today: '2026-12-23' }]);
+    const active = { deleted_at: IsNull() };
+    expect(users.count).toHaveBeenCalledWith({ where: active });
+    expect(attendance.find.mock.calls[0][0].where).toEqual({
+      log_in_time: Between(wib('00:00'), new Date('2026-12-23T23:59:59.999+07:00')),
+      user: active,
+    });
+    expect(leave.find.mock.calls[0][0].where).toMatchObject({
+      start_date: LessThanOrEqual('2026-12-23'),
+      end_date: MoreThanOrEqual('2026-12-23'),
+      user: active,
+    });
+  });
+
+  it('counts each employee once, by the first check-in', async () => {
+    const { service } = setup(
+      [
+        { user_id: 'a', log_in_time: wib('09:00'), status: 'Late' },
+        { user_id: 'b', log_in_time: wib('08:30'), status: 'Late' },
+        { user_id: 'a', log_in_time: wib('07:00'), status: 'Normal' },
+      ],
+      [{ user_id: 'c' }, { user_id: 'c' }],
+    );
+    await expect(service.getDashboardStats()).resolves.toEqual({
+      totalEmployees: 5,
+      presentToday: 2,
+      lateArrival: 1,
+      onLeave: 1,
+    });
   });
 });

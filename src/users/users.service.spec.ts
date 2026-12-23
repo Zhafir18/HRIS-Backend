@@ -19,15 +19,24 @@ describe('UsersService', () => {
   });
 
   it('does not find deleted accounts for login or password reset', async () => {
-    const repository = { findOne: jest.fn().mockResolvedValue(null) };
+    const repository = { find: jest.fn().mockResolvedValue([]), findOne: jest.fn().mockResolvedValue(null) };
     const service = new UsersService(repository as any);
 
-    await service.findByEmail('budi@example.com');
+    await expect(service.findByEmail('budi@example.com')).resolves.toBeNull();
     await service.findByResetToken('token');
 
-    expect(repository.findOne.mock.calls.map(([options]) => options.where)).toEqual([
-      { email: 'budi@example.com', deleted_at: IsNull() },
-      { reset_password_token: 'token', deleted_at: IsNull() },
-    ]);
+    expect(repository.find.mock.calls[0][0].where).toMatchObject({ deleted_at: IsNull() });
+    expect(repository.findOne.mock.calls[0][0].where).toEqual({
+      reset_password_token: 'token',
+      deleted_at: IsNull(),
+    });
+  });
+
+  it('prefers the exact spelling when old accounts share an address', async () => {
+    const [older, newer] = [{ id: '1', email: 'Budi@example.com' }, { id: '2', email: 'budi@example.com' }];
+    const service = new UsersService({ find: async () => [older, newer] } as any);
+
+    await expect(service.findByEmail('budi@example.com')).resolves.toBe(newer);
+    await expect(service.findByEmail('BUDI@example.com')).resolves.toBe(older);
   });
 });

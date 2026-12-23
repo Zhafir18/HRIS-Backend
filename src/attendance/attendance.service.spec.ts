@@ -66,6 +66,24 @@ describe('AttendanceService', () => {
     expect(rangeParams()).toEqual(DAY);
   });
 
+  it('keeps the check-in place and photo at check-out', async () => {
+    setNow('2026-12-23T17:05:00+07:00');
+    const checkIn = { latitude: 1, longitude: 2, location: 'Office', face_recognition: 'in.png' };
+    qb.getOne.mockResolvedValue({ id: 'a1', ...checkIn });
+    const photo = 'data:image/jpeg;base64,AAAA';
+
+    await expect(
+      service.checkOut('u1', { latitude: 3, longitude: 4, location: 'Home', face_recognition: photo }),
+    ).resolves.toMatchObject({
+      ...checkIn,
+      face_recognition: '/assets/face_recognition/in.png',
+      check_out_latitude: 3,
+      check_out_longitude: 4,
+      check_out_location: 'Home',
+      check_out_photo: photo,
+    });
+  });
+
   it('filters a single date by the WIB day', async () => {
     await service.findFiltered({ date: '2026-12-23' });
 

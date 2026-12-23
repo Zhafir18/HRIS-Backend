@@ -8,8 +8,10 @@ import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
 import { Attendance, AttendanceStatus, WorkMode } from 'src/entity/attendance.entity';
 import { Office } from 'src/entity/office.entity';
+import { containsPattern } from 'src/common/like';
 import { PaginatedResult } from 'src/common/pagination.dto';
 import { wibDate, wibDayOf, wibDayRange, wibHour, wibRange } from 'src/common/wib-time';
+import { CheckOutDto } from './dto/check-out.dto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -54,6 +56,16 @@ export class AttendanceService {
       return value;
     }
     return `${PHOTO_ASSET_PREFIX}${value}`;
+  }
+
+  private withPublicPhotos(attendance: Attendance): Attendance {
+    if (attendance.face_recognition) {
+      attendance.face_recognition = this.toPublicPhoto(attendance.face_recognition);
+    }
+    if (attendance.check_out_photo) {
+      attendance.check_out_photo = this.toPublicPhoto(attendance.check_out_photo);
+    }
+    return attendance;
   }
 
   /**
@@ -127,10 +139,7 @@ export class AttendanceService {
       throw new NotFoundException(`Attendance with id ${id} not found`);
     }
 
-    if (attendance && attendance.face_recognition) {
-      attendance.face_recognition = this.toPublicPhoto(attendance.face_recognition);
-    }
-    return attendance;
+    return this.withPublicPhotos(attendance);
   }
 
   private async savePhotoToDisk(
@@ -217,16 +226,12 @@ export class AttendanceService {
       updated_at: now,
     });
 
-    const saved = await this.attendanceRepository.save(newData);
-    if (saved.face_recognition) {
-      saved.face_recognition = this.toPublicPhoto(saved.face_recognition);
-    }
-    return saved;
+    return this.withPublicPhotos(await this.attendanceRepository.save(newData));
   }
 
   async checkOut(
     user_id: string,
-    data?: Partial<Attendance>,
+    data?: CheckOutDto,
   ): Promise<Attendance> {
     const now = new Date();
 
@@ -247,17 +252,16 @@ export class AttendanceService {
       throw new BadRequestException('User sudah check-out');
     }
 
-    // Allow the employee to submit the checkout location (and optionally a new
-    // photo) so the log keeps the position where they left.
+    // Kept apart from the check-in place and photo, which stay as they were.
     if (data?.latitude != null && data?.longitude != null) {
-      attendance.latitude = Number(data.latitude);
-      attendance.longitude = Number(data.longitude);
+      attendance.check_out_latitude = Number(data.latitude);
+      attendance.check_out_longitude = Number(data.longitude);
     }
     if (typeof data?.location === 'string' && data.location.trim()) {
-      attendance.location = data.location.slice(0, 100);
+      attendance.check_out_location = data.location.slice(0, 100);
     }
     if (typeof data?.face_recognition === 'string' && data.face_recognition) {
-      attendance.face_recognition =
+      attendance.check_out_photo =
         this.photoStorage === 'database'
           ? this.normalizeInlinePhoto(data.face_recognition)
           : await this.savePhotoToDisk(user_id, data.face_recognition);
@@ -265,8 +269,7 @@ export class AttendanceService {
     attendance.log_out_time = now;
     attendance.updated_at = now;
 
-    const saved = await this.attendanceRepository.save(attendance);
-    return saved;
+    return this.withPublicPhotos(await this.attendanceRepository.save(attendance));
   }
 
   async findFiltered(
@@ -296,7 +299,7 @@ export class AttendanceService {
 
     if (query.search) {
       qb.andWhere('user.username ILIKE :search', {
-        search: `%${query.search.replace(/[\\%_]/g, '\\$&')}%`,
+        search: containsPattern(query.search),
       });
     }
 
@@ -340,15 +343,8 @@ export class AttendanceService {
       .take(limit)
       .getManyAndCount();
 
-    const formattedData = data.map((item) => {
-      if (item.face_recognition) {
-        item.face_recognition = this.toPublicPhoto(item.face_recognition);
-      }
-      return item;
-    });
-
     return {
-      data: formattedData,
+      data: data.map((item) => this.withPublicPhotos(item)),
       total,
       page,
       limit,
