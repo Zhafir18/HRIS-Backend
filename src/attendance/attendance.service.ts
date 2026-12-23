@@ -9,6 +9,7 @@ import { Repository } from 'typeorm';
 import { Attendance, AttendanceStatus, WorkMode } from 'src/entity/attendance.entity';
 import { Office } from 'src/entity/office.entity';
 import { PaginatedResult } from 'src/common/pagination.dto';
+import { wibDate, wibDayOf, wibDayRange, wibHour, wibRange } from 'src/common/wib-time';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -115,9 +116,10 @@ export class AttendanceService {
     return this.findFiltered({}, userId, page, limit);
   }
 
-  async findOne(id: string): Promise<Attendance> {
+  /** Pass an ownerId to hide records that belong to someone else. */
+  async findOne(id: string, ownerId?: string): Promise<Attendance> {
     const attendance = await this.attendanceRepository.findOne({
-      where: { id },
+      where: ownerId ? { id, user_id: ownerId } : { id },
       relations: ['user'],
     });
 
@@ -160,7 +162,8 @@ export class AttendanceService {
       .createQueryBuilder('attendance')
       .where('attendance.user_id = :user_id', { user_id })
       .andWhere(
-        'CAST(attendance.log_in_time AS DATE) = CURRENT_DATE',
+        'attendance.log_in_time BETWEEN :start AND :end',
+        wibDayRange(wibDate(now)),
       )
       .getOne();
 
@@ -169,7 +172,7 @@ export class AttendanceService {
     }
 
     const batasJamMasuk = 8;
-    const jamMasuk = now.getHours();
+    const jamMasuk = wibHour(now);
 
     const status =
       jamMasuk >= batasJamMasuk
@@ -231,7 +234,8 @@ export class AttendanceService {
       .createQueryBuilder('attendance')
       .where('attendance.user_id = :user_id', { user_id })
       .andWhere(
-        'CAST(attendance.log_in_time AS DATE) = CURRENT_DATE',
+        'attendance.log_in_time BETWEEN :start AND :end',
+        wibDayRange(wibDate(now)),
       )
       .getOne();
 
@@ -309,16 +313,17 @@ export class AttendanceService {
     }
 
     if (query.startDate && query.endDate) {
-      qb.andWhere('attendance.log_in_time BETWEEN :startDate AND :endDate', {
-        startDate: query.startDate,
-        endDate: query.endDate,
-      });
+      qb.andWhere(
+        'attendance.log_in_time BETWEEN :start AND :end',
+        wibRange(query.startDate, query.endDate),
+      );
     } else {
       const filterDate = query.startDate || query.date;
       if (filterDate) {
-        qb.andWhere('CAST(attendance.log_in_time AS DATE) = :filterDate', {
-          filterDate,
-        });
+        qb.andWhere(
+          'attendance.log_in_time BETWEEN :start AND :end',
+          wibDayOf(filterDate),
+        );
       }
     }
 

@@ -1,4 +1,5 @@
-import { InternalServerErrorException } from '@nestjs/common';
+import { InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -67,5 +68,77 @@ describe('AuthService.register', () => {
 
     await expect(service.register(input)).rejects.toThrow(InternalServerErrorException);
     expect(usersService.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthService.login', () => {
+  const email = 'budi@example.com';
+  let service: AuthService;
+  let hash: string;
+  const usersService = { findByEmail: jest.fn(), findByResetToken: jest.fn(), update: jest.fn() };
+
+  beforeAll(async () => {
+    hash = await bcrypt.hash('benar', 4);
+  });
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    usersService.findByEmail.mockImplementation(async (value) =>
+      value.toLowerCase() === email ? { id: 'u1', email, password: hash } : null,
+    );
+    service = new AuthService(usersService as any, { sign: () => 'jwt' } as any, {} as any, {} as any);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  const fail = async (times: number, address = email) => {
+    for (let i = 0; i < times; i++) {
+      await expect(service.login(address, 'salah')).rejects.toThrow(UnauthorizedException);
+    }
+  };
+  const blocked = { status: 429 };
+
+  it('blocks an account after 10 wrong passwords, even with the right one', async () => {
+    await fail(10);
+    await expect(service.login(email, 'benar')).rejects.toMatchObject(blocked);
+    await expect(service.login(' BUDI@example.com ', 'benar')).rejects.toMatchObject(blocked);
+  });
+
+  it('does not affect other accounts', async () => {
+    await fail(10, 'lain@example.com');
+    await expect(service.login(email, 'benar')).resolves.toEqual({ access_token: 'jwt' });
+  });
+
+  it('counts attempts sent at the same time', async () => {
+    const results = await Promise.allSettled(
+      Array.from({ length: 30 }, () => service.login(email, 'salah')),
+    );
+    const checked = results.filter((r) => r.status === 'rejected' && r.reason.getStatus() === 401);
+    expect(checked).toHaveLength(10);
+  });
+
+  it('starts over after a successful login', async () => {
+    await fail(9);
+    await service.login(email, 'benar');
+    await fail(9);
+    await expect(service.login(email, 'benar')).resolves.toEqual({ access_token: 'jwt' });
+  });
+
+  it('opens again after 15 minutes', async () => {
+    const start = Date.now();
+    await fail(10);
+    jest.spyOn(Date, 'now').mockReturnValue(start + 16 * 60 * 1000);
+    await expect(service.login(email, 'benar')).resolves.toEqual({ access_token: 'jwt' });
+  });
+
+  it('opens again after a password reset', async () => {
+    await fail(10);
+    usersService.findByResetToken.mockResolvedValue({
+      id: 'u1',
+      email,
+      reset_password_expires: new Date(Date.now() + 60_000),
+    });
+    await service.resetPassword('token', 'benar');
+    await expect(service.login(email, 'benar')).resolves.toEqual({ access_token: 'jwt' });
   });
 });

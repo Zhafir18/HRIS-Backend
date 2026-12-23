@@ -1,18 +1,99 @@
-import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { AttendanceStatus } from 'src/entity/attendance.entity';
 import { AttendanceService } from './attendance.service';
 
 describe('AttendanceService', () => {
+  const qb: any = {};
+  const attendanceRepository = {
+    createQueryBuilder: jest.fn(() => qb),
+    create: jest.fn((value) => value),
+    save: jest.fn(async (value) => value),
+    findOne: jest.fn(),
+  };
   let service: AttendanceService;
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [AttendanceService],
-    }).compile();
-
-    service = module.get<AttendanceService>(AttendanceService);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    for (const method of ['where', 'andWhere', 'leftJoinAndSelect', 'orderBy', 'skip', 'take']) {
+      qb[method] = jest.fn(() => qb);
+    }
+    qb.getOne = jest.fn().mockResolvedValue(null);
+    qb.getManyAndCount = jest.fn().mockResolvedValue([[], 0]);
+    service = new AttendanceService(
+      attendanceRepository as any,
+      { find: jest.fn().mockResolvedValue([]) } as any,
+      { get: () => 'database' } as any,
+    );
   });
 
-  it('should be defined', () => {
-    expect(service).toBeDefined();
+  afterEach(() => jest.useRealTimers());
+
+  const setNow = (iso: string) =>
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }).setSystemTime(new Date(iso));
+
+  const rangeParams = () =>
+    qb.andWhere.mock.calls.find(([sql]) => sql.includes('log_in_time'))?.[1];
+
+  const DAY = {
+    start: new Date('2026-12-23T00:00:00.000+07:00'),
+    end: new Date('2026-12-23T23:59:59.999+07:00'),
+  };
+
+  it.each([
+    ['06:50', AttendanceStatus.TIDAK_TELAT],
+    ['07:59', AttendanceStatus.TIDAK_TELAT],
+    ['08:00', AttendanceStatus.TELAT],
+    ['09:30', AttendanceStatus.TELAT],
+    ['16:00', AttendanceStatus.TELAT],
+  ])('marks a %s WIB check-in as %s', async (time, status) => {
+    setNow(`2026-12-23T${time}:00+07:00`);
+
+    await expect(service.checkIn('u1', {})).resolves.toMatchObject({ status });
+  });
+
+  it('looks for a check-in within the WIB day, also before 07:00', async () => {
+    setNow('2026-12-23T06:50:00+07:00');
+    await service.checkIn('u1', {});
+
+    expect(rangeParams()).toEqual(DAY);
+  });
+
+  it('checks out within the WIB day', async () => {
+    setNow('2026-12-23T17:05:00+07:00');
+    qb.getOne.mockResolvedValue({ id: 'a1' });
+    await service.checkOut('u1');
+
+    expect(rangeParams()).toEqual(DAY);
+  });
+
+  it('filters a single date by the WIB day', async () => {
+    await service.findFiltered({ date: '2026-12-23' });
+
+    expect(rangeParams()).toEqual(DAY);
+  });
+
+  it('accepts date-only and full timestamps as a range', async () => {
+    await service.findFiltered({ startDate: '2026-12-23', endDate: '2026-12-23' });
+    expect(rangeParams()).toEqual(DAY);
+
+    qb.andWhere.mockClear();
+    await service.findFiltered({
+      startDate: DAY.start.toISOString(),
+      endDate: DAY.end.toISOString(),
+    });
+    expect(rangeParams()).toEqual(DAY);
+  });
+
+  it('rejects an invalid date', async () => {
+    await expect(service.findFiltered({ date: 'kemarin' })).rejects.toThrow(BadRequestException);
+  });
+
+  it('limits a record to its owner when an owner is given', async () => {
+    attendanceRepository.findOne.mockResolvedValue(null);
+
+    await expect(service.findOne('a1', 'u2')).rejects.toThrow(NotFoundException);
+    expect(attendanceRepository.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'a1', user_id: 'u2' } }),
+    );
   });
 });

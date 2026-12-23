@@ -1,3 +1,4 @@
+import { IsNull } from 'typeorm';
 import { UsersService } from './users.service';
 
 describe('UsersService', () => {
@@ -15,5 +16,18 @@ describe('UsersService', () => {
     expect(qb.addOrderBy).toHaveBeenCalledWith('user.id', 'ASC');
     expect(qb.skip).toHaveBeenCalledWith(10);
     expect(qb.take).toHaveBeenCalledWith(10);
+  });
+
+  it('does not find deleted accounts for login or password reset', async () => {
+    const repository = { findOne: jest.fn().mockResolvedValue(null) };
+    const service = new UsersService(repository as any);
+
+    await service.findByEmail('budi@example.com');
+    await service.findByResetToken('token');
+
+    expect(repository.findOne.mock.calls.map(([options]) => options.where)).toEqual([
+      { email: 'budi@example.com', deleted_at: IsNull() },
+      { reset_password_token: 'token', deleted_at: IsNull() },
+    ]);
   });
 });
