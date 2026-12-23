@@ -9,6 +9,8 @@ import { Attendance, AttendanceStatus, WorkMode } from './entity/attendance.enti
 import { LeaveRequest, LeaveStatus, LeaveType } from './entity/leave-request.entity';
 import { Notification } from './entity/notification.entity';
 import { Salary, SalaryStatus } from './entity/salary.entity';
+import { Task, TaskPriority, TaskStatus } from './entity/task.entity';
+import { TaskComment } from './entity/task-comment.entity';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 
@@ -34,6 +36,8 @@ async function bootstrap() {
   const leaveRequestRepository = app.get<Repository<LeaveRequest>>(getRepositoryToken(LeaveRequest));
   const notificationRepository = app.get<Repository<Notification>>(getRepositoryToken(Notification));
   const salaryRepository = app.get<Repository<Salary>>(getRepositoryToken(Salary));
+  const taskRepository = app.get<Repository<Task>>(getRepositoryToken(Task));
+  const taskCommentRepository = app.get<Repository<TaskComment>>(getRepositoryToken(TaskComment));
 
   console.log('Seed started...');
 
@@ -122,7 +126,28 @@ async function bootstrap() {
       password,
       role_id: seededRoles['Employee'].id,
       department_id: seededDepartments['HR'].id,
-    }
+    },
+    {
+      username: 'itlead',
+      email: 'itlead@hris.com',
+      password,
+      role_id: seededRoles['Employee'].id,
+      department_id: seededDepartments['IT'].id,
+    },
+    {
+      username: 'rina',
+      email: 'rina@hris.com',
+      password,
+      role_id: seededRoles['Employee'].id,
+      department_id: seededDepartments['IT'].id,
+    },
+    {
+      username: 'budi',
+      email: 'budi@hris.com',
+      password,
+      role_id: seededRoles['Employee'].id,
+      department_id: seededDepartments['HR'].id,
+    },
   ];
 
   const seededUsers: Users[] = [];
@@ -213,6 +238,78 @@ async function bootstrap() {
       });
       await salaryRepository.save(salary);
       console.log(`Salary for ${user.username} created.`);
+    }
+  }
+
+  // 9. Seed Task Board (head divisi, task, komentar)
+  const userByEmail = (email: string) => seededUsers.find((u) => u.email === email)!;
+  // Tanggal relatif terhadap hari seed, supaya contoh "Overdue" selalu ada.
+  const dayFromNow = (days: number) => {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return date.toLocaleDateString('en-CA');
+  };
+
+  const boards = [
+    {
+      department: seededDepartments['IT'],
+      head: userByEmail('itlead@hris.com'),
+      tasks: [
+        { title: 'Siapkan laptop karyawan baru', to: 'john@hris.com', status: TaskStatus.TODO, priority: TaskPriority.MEDIUM, due: 3 },
+        { title: 'Perbarui sertifikat SSL server', to: 'rina@hris.com', status: TaskStatus.TODO, priority: TaskPriority.HIGH, due: -1 },
+        { title: 'Backup database mingguan', to: 'john@hris.com', status: TaskStatus.IN_PROGRESS, priority: TaskPriority.HIGH, due: 1, comment: 'Backup penuh sedang berjalan.' },
+        { title: 'Dokumentasi API absensi', to: 'rina@hris.com', status: TaskStatus.REVIEW, priority: TaskPriority.LOW, due: 5, comment: 'Draf sudah siap dicek.' },
+        { title: 'Pasang printer lantai 2', to: 'john@hris.com', status: TaskStatus.DONE, priority: TaskPriority.LOW, due: -3 },
+      ],
+    },
+    {
+      department: seededDepartments['HR'],
+      head: userByEmail('jane@hris.com'),
+      tasks: [
+        { title: 'Jadwalkan interview kandidat', to: 'budi@hris.com', status: TaskStatus.TODO, priority: TaskPriority.HIGH, due: 2 },
+        { title: 'Rekap cuti bulan ini', to: 'budi@hris.com', status: TaskStatus.IN_PROGRESS, priority: TaskPriority.MEDIUM, due: 4 },
+        { title: 'Susun materi onboarding', to: 'budi@hris.com', status: TaskStatus.REVIEW, priority: TaskPriority.MEDIUM, due: -2 },
+      ],
+    },
+  ];
+
+  for (const { department, head, tasks } of boards) {
+    // Akun lama bisa saja sudah dipindah departemen; jangan paksakan.
+    if (head.department_id !== department.id) {
+      console.warn(`Task board ${department.name} dilewati: ${head.username} bukan anggota.`);
+      continue;
+    }
+    if (!department.head_id) {
+      department.head_id = head.id;
+      await departmentRepository.save(department);
+      console.log(`${head.username} is now head of ${department.name}.`);
+    }
+
+    for (const { title, to, status, priority, due, comment } of tasks) {
+      const assignee = userByEmail(to);
+      if (assignee.department_id !== department.id) continue;
+      const existing = await taskRepository.findOne({ where: { title, department_id: department.id } });
+      if (existing) continue;
+
+      const task = await taskRepository.save(
+        taskRepository.create({
+          title,
+          description: `Contoh task untuk divisi ${department.name}.`,
+          department_id: department.id,
+          assignee_id: assignee.id,
+          created_by: head.id,
+          status,
+          priority,
+          due_date: dayFromNow(due),
+          completed_at: status === TaskStatus.DONE ? new Date() : null,
+        }),
+      );
+      if (comment) {
+        await taskCommentRepository.save(
+          taskCommentRepository.create({ task_id: task.id, user_id: assignee.id, body: comment }),
+        );
+      }
+      console.log(`Task "${title}" created.`);
     }
   }
 
