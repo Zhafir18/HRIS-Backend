@@ -18,6 +18,9 @@ export class Department {
   @Column({ type: 'text', nullable: true })
   description: string;
 
+  @Column({ type: 'uuid', nullable: true })
+  head_id: string | null;
+
   @Exclude()
   @Column({ type: 'timestamp', nullable: false, default: () => 'now()' })
   created_at: Date;
