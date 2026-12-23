@@ -27,7 +27,7 @@ export class DepartmentController {
 
   @UseGuards(JwtAuthGuard)
   @Get(':id')
-  findOne(@Param('id') id: string): Promise<Department> {
+  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Department> {
     return this.departmentService.findOne(id);
   }
 

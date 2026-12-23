@@ -75,7 +75,7 @@ describe('UpdateDepartmentDto', () => {
 });
 
 describe('DepartmentController', () => {
-  it.each(['findMembers', 'update', 'remove'])('validates the id param of %s', (method) => {
+  it.each(['findOne', 'findMembers', 'update', 'remove'])('validates the id param of %s', (method) => {
     const args = Reflect.getMetadata(ROUTE_ARGS_METADATA, DepartmentController, method);
     const id = Object.values<any>(args).find((a) => a.data === 'id');
     expect(id.pipes).toContain(ParseUUIDPipe);
