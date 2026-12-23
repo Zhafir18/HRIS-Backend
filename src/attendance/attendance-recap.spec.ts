@@ -66,6 +66,13 @@ describe('attendance recap', () => {
     expect(summary({ overtime, today: '2026-12-05' }).overtime_hours).toBe(4.3);
   });
 
+  it('leaves out overtime before the first and after the last day', () => {
+    const overtime = ['2026-12-01', '2026-12-10', '2026-12-20'].map((date) => ({ date, hours: 1 }));
+    expect(summary({ overtime, from: '2026-12-10' }).overtime_hours).toBe(2);
+    expect(summary({ overtime, until: '2026-12-10' }).overtime_hours).toBe(2);
+    expect(summary({ overtime, from: '2026-12-02', until: '2026-12-09' }).overtime_hours).toBe(0);
+  });
+
   it('counts late days as present and adds up the hours', () => {
     const records = [record('2026-12-01', '07:30', '16:00'), record('2026-12-02', '09:00', '17:15', WorkMode.WFH)];
     expect(summary({ records })).toMatchObject({ present: 2, late: 1, wfo: 1, wfh: 1, absent: 20, hours: 16.75 });

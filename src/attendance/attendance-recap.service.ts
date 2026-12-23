@@ -83,8 +83,7 @@ export class AttendanceRecapService {
       const until = user.deleted_at ? wibDate(user.deleted_at) : null;
       const own = recordsOf.get(user.id) ?? [];
       const wasEmployed = from <= last && (!until || until >= first);
-      const ownOvertime = overtimeOf.get(user.id) ?? [];
-      if (!wasEmployed && own.length === 0 && ownOvertime.length === 0) continue;
+      if (!wasEmployed && own.length === 0) continue;
 
       const input: RecapInput = {
         month,
@@ -95,7 +94,7 @@ export class AttendanceRecapService {
         records: own,
         leaves: leavesOf.get(user.id) ?? [],
         schedules,
-        overtime: ownOvertime,
+        overtime: overtimeOf.get(user.id) ?? [],
       };
       const days = recapDays(input);
       employees.push({

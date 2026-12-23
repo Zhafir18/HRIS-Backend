@@ -12,6 +12,8 @@ import { CreateOvertimeDto } from './overtime.dto';
 
 @Injectable()
 export class OvertimeService extends RequestService<OvertimeRequest> {
+  protected readonly canRevoke = true;
+
   constructor(
     @InjectRepository(OvertimeRequest)
     requests: Repository<OvertimeRequest>,

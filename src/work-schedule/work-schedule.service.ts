@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, MoreThan, Repository } from 'typeorm';
-import { wibDate } from 'src/common/wib-time';
+import { Between, EntityManager, In, MoreThan, Repository } from 'typeorm';
+import { wibDate, wibDayRange } from 'src/common/wib-time';
+import { Attendance, AttendanceStatus } from 'src/entity/attendance.entity';
 import { WorkSchedule } from 'src/entity/work-schedule.entity';
-import { Schedule, scheduleFor } from './schedule';
+import { isLate, Schedule, scheduleFor } from './schedule';
 import { SaveWorkScheduleDto } from './work-schedule.dto';
 
 const toView = ({ id, effective_from, start_time, end_time, grace_minutes }: WorkSchedule) => ({
@@ -37,15 +38,34 @@ export class WorkScheduleService {
   }
 
   async save(data: SaveWorkScheduleDto) {
-    if (data.effective_from < wibDate(new Date())) {
+    const today = wibDate(new Date());
+    if (data.effective_from < today) {
       throw new BadRequestException('Work hours can only change from today or later');
     }
     if (data.end_time <= data.start_time) {
       throw new BadRequestException('The end time must be after the start time');
     }
-    // One statement, so two simultaneous saves for a date cannot clash.
-    await this.schedules.upsert({ ...data }, ['effective_from']);
-    return toView(await this.schedules.findOneByOrFail({ effective_from: data.effective_from }));
+    return this.schedules.manager.transaction(async (manager) => {
+      // One statement, so two simultaneous saves for a date cannot clash.
+      await manager.upsert(WorkSchedule, { ...data }, ['effective_from']);
+      if (data.effective_from === today) await this.recheckDay(manager, today, data);
+      return toView(await manager.findOneByOrFail(WorkSchedule, { effective_from: data.effective_from }));
+    });
+  }
+
+  /** People who checked in before the hours of their day changed get the matching status. */
+  private async recheckDay(manager: EntityManager, date: string, schedule: Schedule): Promise<void> {
+    const { start, end } = wibDayRange(date);
+    const records = await manager.find(Attendance, {
+      select: { id: true, log_in_time: true },
+      where: { log_in_time: Between(start, end) },
+    });
+    for (const status of [AttendanceStatus.TELAT, AttendanceStatus.TIDAK_TELAT]) {
+      const ids = records
+        .filter(({ log_in_time }) => isLate(log_in_time, schedule) === (status === AttendanceStatus.TELAT))
+        .map(({ id }) => id);
+      if (ids.length) await manager.update(Attendance, { id: In(ids) }, { status });
+    }
   }
 
   async remove(id: string): Promise<void> {

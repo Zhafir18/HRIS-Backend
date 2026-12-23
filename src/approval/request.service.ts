@@ -17,6 +17,9 @@ export abstract class RequestService<T extends ApprovalRequest> {
     private readonly label: string,
   ) {}
 
+  /** Whether an Admin may still turn an approved request into a rejected one. */
+  protected readonly canRevoke: boolean = false;
+
   /** Refuses a request that clashes with another one. Runs with the employee locked. */
   protected abstract check(manager: EntityManager, employee: Users, data: DeepPartial<T>): Promise<void>;
 
@@ -71,7 +74,12 @@ export abstract class RequestService<T extends ApprovalRequest> {
         lock: { mode: 'pessimistic_write' },
       });
       if (!request) throw new NotFoundException('Request not found');
-      if (request.status !== RequestStatus.PENDING) {
+      const isRevoking =
+        this.canRevoke &&
+        actor.role?.name === 'Admin' &&
+        request.status === RequestStatus.APPROVED &&
+        status === RequestStatus.REJECTED;
+      if (request.status !== RequestStatus.PENDING && !isRevoking) {
         throw new ConflictException('This request has already been decided');
       }
 

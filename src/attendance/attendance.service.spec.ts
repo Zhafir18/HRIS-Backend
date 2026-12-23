@@ -5,7 +5,14 @@ import { AttendanceService } from './attendance.service';
 
 describe('AttendanceService', () => {
   const qb: any = {};
-  const attendanceRepository = {
+  const manager = {
+    transaction: (work) => work(manager),
+    findOne: jest.fn(),
+    getRepository: () => attendanceRepository,
+    save: jest.fn(async (value) => value),
+  };
+  const attendanceRepository: any = {
+    manager,
     createQueryBuilder: jest.fn(() => qb),
     create: jest.fn((value) => value),
     save: jest.fn(async (value) => value),
@@ -61,6 +68,15 @@ describe('AttendanceService', () => {
 
     await expect(service.checkIn('u1', {})).resolves.toMatchObject({ status: AttendanceStatus.TELAT });
     expect(schedules.forDate).toHaveBeenCalledWith('2026-12-23');
+  });
+
+  it('looks again after locking the employee', async () => {
+    setNow('2026-12-23T07:00:00+07:00');
+    qb.getOne.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 'other' });
+
+    await expect(service.checkIn('u1', {})).rejects.toThrow(BadRequestException);
+    expect(manager.findOne.mock.calls[0][1]).toEqual({ where: { id: 'u1' }, lock: { mode: 'pessimistic_write' } });
+    expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('looks for a check-in within the WIB day, also before 07:00', async () => {

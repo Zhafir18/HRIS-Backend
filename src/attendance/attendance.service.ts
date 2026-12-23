@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { Repository } from 'typeorm';
 import { Attendance, AttendanceStatus, WorkMode } from 'src/entity/attendance.entity';
+import { Users } from 'src/entity/users.entity';
 import { Office } from 'src/entity/office.entity';
 import { containsPattern } from 'src/common/like';
 import { PaginatedResult } from 'src/common/pagination.dto';
@@ -167,21 +168,28 @@ export class AttendanceService {
     return fileName;
   }
 
-  async checkIn(user_id: string, data: Partial<Attendance>): Promise<Attendance> {
-    const now = new Date();
-
-    const existing = await this.attendanceRepository
+  /** The record of someone's WIB day. */
+  private findOfDay(records: Repository<Attendance>, user_id: string, instant: Date): Promise<Attendance | null> {
+    return records
       .createQueryBuilder('attendance')
       .where('attendance.user_id = :user_id', { user_id })
       .andWhere(
         'attendance.log_in_time BETWEEN :start AND :end',
-        wibDayRange(wibDate(now)),
+        wibDayRange(wibDate(instant)),
       )
       .getOne();
+  }
 
-    if (existing) {
-      throw new BadRequestException('User sudah check-in hari ini');
-    }
+  async checkIn(user_id: string, data: Partial<Attendance>): Promise<Attendance> {
+    const now = new Date();
+
+    const requireNoCheckIn = async (records: Repository<Attendance>) => {
+      if (await this.findOfDay(records, user_id, now)) {
+        throw new BadRequestException('User sudah check-in hari ini');
+      }
+    };
+    // Checked again under the lock below; this one avoids storing a photo for nothing.
+    await requireNoCheckIn(this.attendanceRepository);
 
     const status = isLate(now, await this.schedules.forDate(wibDate(now)))
       ? AttendanceStatus.TELAT
@@ -225,7 +233,13 @@ export class AttendanceService {
       updated_at: now,
     });
 
-    return this.withPublicPhotos(await this.attendanceRepository.save(newData));
+    const saved = await this.attendanceRepository.manager.transaction(async (manager) => {
+      // Locking the employee makes simultaneous check-ins wait, so only the first is saved.
+      await manager.findOne(Users, { where: { id: user_id }, lock: { mode: 'pessimistic_write' } });
+      await requireNoCheckIn(manager.getRepository(Attendance));
+      return manager.save(newData);
+    });
+    return this.withPublicPhotos(saved);
   }
 
   async checkOut(
@@ -234,14 +248,7 @@ export class AttendanceService {
   ): Promise<Attendance> {
     const now = new Date();
 
-    const attendance = await this.attendanceRepository
-      .createQueryBuilder('attendance')
-      .where('attendance.user_id = :user_id', { user_id })
-      .andWhere(
-        'attendance.log_in_time BETWEEN :start AND :end',
-        wibDayRange(wibDate(now)),
-      )
-      .getOne();
+    const attendance = await this.findOfDay(this.attendanceRepository, user_id, now);
 
     if (!attendance) {
       throw new NotFoundException('User belum check-in hari ini');

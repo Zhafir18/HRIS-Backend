@@ -61,14 +61,12 @@ export class CorrectionService extends RequestService<AttendanceCorrection> {
       updated_at: new Date(),
     };
 
-    const existing = await manager.findOne(Attendance, {
-      select: { id: true },
-      where: onDay(user_id, date),
-      order: { log_in_time: 'ASC' },
-    });
-    // Only these columns, so the photos and places of the record stay.
-    if (existing) await manager.update(Attendance, existing.id, changes);
-    else await manager.insert(Attendance, { ...changes, user_id, location: 'Correction', face_recognition: '' });
+    // Only these columns, so the photos and places stay. Old data can have two rows for
+    // a day: both change, otherwise the other one could hide the correction.
+    const { affected } = await manager.update(Attendance, onDay(user_id, date), changes);
+    if (!affected) {
+      await manager.insert(Attendance, { ...changes, user_id, location: 'Correction', face_recognition: '' });
+    }
   }
 
   /** What the attendance of that day says now, for comparison. */

@@ -76,8 +76,12 @@ const isWeekend = (date: string): boolean => [0, 6].includes(new Date(date).getU
 
 const round = (value: number): number => Math.round(value * 100) / 100;
 
+/** Whether a date lies between someone's first and last day. */
+const isEmployedOn = (date: string, { from, until }: Pick<RecapInput, 'from' | 'until'>): boolean =>
+  date >= from && (!until || date <= until);
+
 export function recapDays(input: RecapInput): RecapDay[] {
-  const { month, today, from, until, holidays, leaves, schedules } = input;
+  const { month, today, holidays, leaves, schedules } = input;
   const records = new Map<string, RecapRecord>();
   for (const record of input.records) {
     const date = wibDate(record.log_in_time);
@@ -89,8 +93,7 @@ export function recapDays(input: RecapInput): RecapDay[] {
   for (const date of monthDates(month)) {
     if (date > today) break;
     const record = records.get(date);
-    const isEmployed = date >= from && (!until || date <= until);
-    if (!record && !isEmployed) continue;
+    if (!record && !isEmployedOn(date, input)) continue;
 
     const holiday = holidays.get(date) ?? null;
     const isDayOff = holiday !== null || isWeekend(date);
@@ -126,14 +129,16 @@ export function recapDays(input: RecapInput): RecapDay[] {
 
 export function summarize(
   days: RecapDay[],
-  { month, today, overtime }: Pick<RecapInput, 'month' | 'today' | 'overtime'>,
+  { month, today, overtime, ...period }: Pick<RecapInput, 'month' | 'today' | 'overtime' | 'from' | 'until'>,
 ): RecapSummary {
   const count = (matches: (day: RecapDay) => boolean) => days.filter(matches).length;
   const isPresent = ({ status }: RecapDay) => status === 'Present' || status === 'Late';
   const leaveOf = (type: LeaveType) => count((day) => day.status === 'Leave' && day.leave_type === type);
 
   // Like the days: approved ahead of time, it counts once the date is there.
-  const worked = overtime.filter(({ date }) => date.startsWith(month) && date <= today);
+  const worked = overtime.filter(
+    ({ date }) => date.startsWith(month) && date <= today && isEmployedOn(date, period),
+  );
 
   const present = count(isPresent);
   const leave_total = count(({ status }) => status === 'Leave');
