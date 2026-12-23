@@ -5,13 +5,16 @@ import {
   Body,
   Patch,
   Param,
+  ParseUUIDPipe,
   Delete,
   UseGuards,
   Query,
   Request,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { SalaryService } from './salary.service';
-import { CreateSalaryDto, UpdateSalaryStatusDto } from './dto/salary.dto';
+import { CreateSalaryDto, SalaryDraftQueryDto, UpdateSalaryStatusDto } from './dto/salary.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { RolesDecorator } from '../auth/roles.decorator';
@@ -41,8 +44,21 @@ export class SalaryController {
     return this.salaryService.findAll(page, limit, userId);
   }
 
+  @Get('draft')
+  @RolesDecorator('Admin')
+  draft(@Query() query: SalaryDraftQueryDto) {
+    return this.salaryService.draft(query);
+  }
+
+  @Get(':id/pdf')
+  async pdf(@Request() req, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+    const isAdmin = req.user.role?.name === 'Admin';
+    const { name, file } = await this.salaryService.pdf(id, isAdmin ? undefined : req.user.userId);
+    res.type('application/pdf').attachment(name).send(file);
+  }
+
   @Get(':id')
-  findOne(@Request() req, @Param('id') id: string) {
+  findOne(@Request() req, @Param('id', ParseUUIDPipe) id: string) {
     const isAdmin = req.user.role?.name === 'Admin';
     return this.salaryService.findOne(id, isAdmin ? undefined : req.user.userId);
   }
@@ -50,7 +66,7 @@ export class SalaryController {
   @Patch(':id/status')
   @RolesDecorator('Admin')
   updateStatus(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() updateSalaryStatusDto: UpdateSalaryStatusDto,
   ) {
     return this.salaryService.updateStatus(id, updateSalaryStatusDto);
@@ -58,7 +74,7 @@ export class SalaryController {
 
   @Delete(':id')
   @RolesDecorator('Admin')
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.salaryService.remove(id);
   }
 }

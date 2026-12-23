@@ -13,6 +13,7 @@ import { Office } from 'src/entity/office.entity';
     WorkScheduleModule,
   ],
   providers: [AttendanceService, AttendanceRecapService],
-  controllers: [AttendanceController]
+  controllers: [AttendanceController],
+  exports: [AttendanceRecapService],
 })
 export class AttendanceModule {}

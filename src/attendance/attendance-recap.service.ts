@@ -8,6 +8,7 @@ import { Holiday } from 'src/entity/holiday.entity';
 import { LeaveRequest, LeaveStatus } from 'src/entity/leave-request.entity';
 import { OvertimeRequest } from 'src/entity/overtime-request.entity';
 import { Users } from 'src/entity/users.entity';
+import { workDays } from 'src/leave/leave-balance';
 import { WorkSchedule } from 'src/entity/work-schedule.entity';
 import { RequestStatus } from 'src/approval/approval-request.entity';
 import type { Actor } from 'src/approval/approval.service';
@@ -33,17 +34,38 @@ export class AttendanceRecapService {
     return buildWorkbook((await this.load(actor, query)).employees);
   }
 
-  private async load(actor: Actor, query: RecapQueryDto) {
-    const { month } = query;
-    const departmentId = await visibleDepartment(this.manager, actor, query);
+  /** One month of one employee, for a payslip. Null when the employee does not exist. */
+  async ofEmployee(id: string, month: string) {
+    const users = await this.manager.find(Users, { where: { id } });
+    if (users.length === 0) return null;
+
+    const { employees, holidays, today } = await this.recapOf(users, month);
     const dates = monthDates(month);
     const [first, last] = [dates[0], dates[dates.length - 1]];
+    const nothing = { month, today, overtime: [], from: first, until: null };
+    return {
+      // Someone who did not work here that month is left out of the recap.
+      summary: employees[0]?.summary ?? summarize([], nothing),
+      work_days_in_month: workDays({ start_date: first, end_date: last }, holidays).length,
+      has_holidays: holidays.size > 0,
+      month_finished: today > last,
+    };
+  }
 
+  private async load(actor: Actor, query: RecapQueryDto) {
+    const departmentId = await visibleDepartment(this.manager, actor, query);
     const users = await this.manager.find(Users, {
       where: departmentId ? { department_id: departmentId } : {},
       relations: ['department'],
       order: { username: 'ASC', id: 'ASC' },
     });
+    const { employees, holidays } = await this.recapOf(users, query.month);
+    return { employees, hasHolidays: holidays.size > 0 };
+  }
+
+  private async recapOf(users: Users[], month: string) {
+    const dates = monthDates(month);
+    const [first, last] = [dates[0], dates[dates.length - 1]];
     const ids = users.map(({ id }) => id);
     const { start, end } = wibRange(first, last);
     const [records, leaves, holidays, schedules, overtime, profiles] = await Promise.all([
@@ -111,7 +133,7 @@ export class AttendanceRecapService {
         days,
       });
     }
-    return { employees, hasHolidays: holidays.length > 0 };
+    return { employees, holidays: new Set(holidayNames.keys()), today };
   }
 }
 
