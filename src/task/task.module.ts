@@ -1,0 +1,16 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { Task } from 'src/entity/task.entity';
+import { TaskComment } from 'src/entity/task-comment.entity';
+import { Department } from 'src/entity/department.entity';
+import { Users } from 'src/entity/users.entity';
+import { NotificationModule } from 'src/notification/notification.module';
+import { TaskController } from './task.controller';
+import { TaskService } from './task.service';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([Task, TaskComment, Department, Users]), NotificationModule],
+  controllers: [TaskController],
+  providers: [TaskService],
+})
+export class TaskModule {}

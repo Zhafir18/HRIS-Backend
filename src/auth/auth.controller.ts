@@ -4,7 +4,7 @@ import { AuthService } from "./auth.service";
 import { LoginDto } from "./dto/login.dto";
 import { ForgotPasswordDto } from "./dto/forgot-password.dto";
 import { ResetPasswordDto } from "./dto/reset-password.dto";
-import { CreateUserDto } from "src/users/dto/users.dto";
+import { RegisterDto } from "src/users/dto/users.dto";
 import type { CookieOptions, Response, Request } from "express";
 
 @Controller('auth')
@@ -49,7 +49,7 @@ export class AuthController {
   }
 
   @Post('register')
-  register(@Body() data: CreateUserDto) {
+  register(@Body() data: RegisterDto) {
     return this.authService.register(data);
   }
 

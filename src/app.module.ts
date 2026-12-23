@@ -11,6 +11,8 @@ import { Roles } from './entity/roles.entity';
 import { AttendanceModule } from './attendance/attendance.module';
 import { Attendance } from './entity/attendance.entity';
 import { Department } from './entity/department.entity';
+import { Task } from './entity/task.entity';
+import { TaskComment } from './entity/task-comment.entity';
 import { Office } from './entity/office.entity';
 import { AuthModule } from './auth/auth.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -24,6 +26,7 @@ import { NotificationModule } from './notification/notification.module';
 import { Salary } from './entity/salary.entity';
 import { SalaryModule } from './salary/salary.module';
 import { ChatbotModule } from './chatbot/chatbot.module';
+import { TaskModule } from './task/task.module';
 
 // Nilai env selalu berupa string, sehingga "false" harus dipetakan ke false.
 const isEnvTrue = (value?: string): boolean =>
@@ -45,7 +48,7 @@ const isEnvTrue = (value?: string): boolean =>
         username: configService.get<string>('DB_USERNAME'),
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_DATABASE'),
-        entities: [Users, Roles, Attendance, Department, Office, LeaveRequest, Notification, Salary],
+        entities: [Users, Roles, Attendance, Department, Office, LeaveRequest, Notification, Salary, Task, TaskComment],
         synchronize: isEnvTrue(configService.get<string>('DB_SYNCHRONIZE')),
         // Neon (dan sebagian besar Postgres terkelola) mewajibkan SSL.
         // rejectUnauthorized: false dipakai khusus untuk lingkungan demo karena
@@ -71,6 +74,7 @@ const isEnvTrue = (value?: string): boolean =>
     NotificationModule,
     SalaryModule,
     ChatbotModule,
+    TaskModule,
   ],
   controllers: [AppController],
   providers: [AppService],

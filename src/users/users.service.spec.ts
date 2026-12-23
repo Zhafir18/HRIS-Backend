@@ -1,18 +1,19 @@
-import { Test, TestingModule } from '@nestjs/testing';
 import { UsersService } from './users.service';
 
 describe('UsersService', () => {
-  let service: UsersService;
+  it('pages users in a stable order: username, then id', async () => {
+    const qb: any = {};
+    for (const method of ['leftJoinAndSelect', 'andWhere', 'orderBy', 'addOrderBy', 'skip', 'take']) {
+      qb[method] = jest.fn(() => qb);
+    }
+    qb.getManyAndCount = jest.fn().mockResolvedValue([[], 25]);
+    const service = new UsersService({ createQueryBuilder: () => qb } as any);
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [UsersService],
-    }).compile();
+    await expect(service.findAll(2, 10)).resolves.toMatchObject({ total: 25, totalPages: 3 });
 
-    service = module.get<UsersService>(UsersService);
-  });
-
-  it('should be defined', () => {
-    expect(service).toBeDefined();
+    expect(qb.orderBy).toHaveBeenCalledWith('user.username', 'ASC');
+    expect(qb.addOrderBy).toHaveBeenCalledWith('user.id', 'ASC');
+    expect(qb.skip).toHaveBeenCalledWith(10);
+    expect(qb.take).toHaveBeenCalledWith(10);
   });
 });
