@@ -40,9 +40,10 @@ export class SalaryService {
     };
   }
 
-  async findOne(id: string): Promise<Salary> {
+  /** Pass an ownerId to hide slips that belong to someone else. */
+  async findOne(id: string, ownerId?: string): Promise<Salary> {
     const salary = await this.salaryRepository.findOne({
-      where: { id },
+      where: ownerId ? { id, user_id: ownerId } : { id },
       relations: ['user'],
     });
     if (!salary) throw new NotFoundException('Salary record not found');

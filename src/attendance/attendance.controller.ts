@@ -100,8 +100,9 @@ export class AttendanceController {
 
   @UseGuards(JwtAuthGuard)
   @Get(':id')
-  findOne(@Param('id') id: string): Promise<Attendance> {
-    return this.attendanceService.findOne(id);
+  findOne(@Req() req, @Param('id') id: string): Promise<Attendance> {
+    const isAdmin = req.user.role?.name === 'Admin';
+    return this.attendanceService.findOne(id, isAdmin ? undefined : req.user.userId);
   }
 
   @UseGuards(JwtAuthGuard)

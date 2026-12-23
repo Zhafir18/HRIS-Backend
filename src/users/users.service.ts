@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Users } from 'src/entity/users.entity';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { PaginatedResult } from 'src/common/pagination.dto';
 
@@ -18,7 +18,7 @@ export class UsersService {
 
   async findByEmail(email: string): Promise<Users | null> {
     return this.usersRepository.findOne({
-      where: { email },
+      where: { email, deleted_at: IsNull() },
       relations: ['role'],
       select: ['id', 'email', 'password'],
     });
@@ -26,7 +26,7 @@ export class UsersService {
 
   async findByResetToken(token: string): Promise<Users | null> {
     return this.usersRepository.findOne({
-      where: { reset_password_token: token },
+      where: { reset_password_token: token, deleted_at: IsNull() },
       select: ['id', 'email', 'password', 'reset_password_expires'],
     });
   }

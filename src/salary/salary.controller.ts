@@ -35,15 +35,16 @@ export class SalaryController {
     @Request() req?,
   ) {
     // If not Admin, only allow viewing own salary
-    if (req.user.role.name !== 'Admin') {
+    if (req.user.role?.name !== 'Admin') {
       return this.salaryService.findAll(page, limit, req.user.id);
     }
     return this.salaryService.findAll(page, limit, userId);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.salaryService.findOne(id);
+  findOne(@Request() req, @Param('id') id: string) {
+    const isAdmin = req.user.role?.name === 'Admin';
+    return this.salaryService.findOne(id, isAdmin ? undefined : req.user.userId);
   }
 
   @Patch(':id/status')
