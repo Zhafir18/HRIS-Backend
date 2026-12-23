@@ -271,6 +271,7 @@ export class AttendanceService {
 
   async findFiltered(
     query: {
+      search?: string;
       username?: string;
       userId?: string;
       user_id?: string;
@@ -291,6 +292,12 @@ export class AttendanceService {
 
     if (userId) {
       qb.andWhere('attendance.user_id = :userId', { userId });
+    }
+
+    if (query.search) {
+      qb.andWhere('user.username ILIKE :search', {
+        search: `%${query.search.replace(/[\\%_]/g, '\\$&')}%`,
+      });
     }
 
     if (query.username) {
