@@ -49,12 +49,12 @@ WITH member AS (
 INSERT INTO task (department_id, title, description, assignee_id, created_by,
                   status, priority, due_date, completed_at)
 SELECT d.id, t.title, 'Contoh task untuk divisi ' || d.name || '.', m.id,
-       COALESCE(h.id, first.id), t.status, t.priority, current_date + t.due,
+       COALESCE(h.id, fm.id), t.status, t.priority, current_date + t.due,
        CASE WHEN t.status = 'done' THEN now() END
 FROM dummy_task t
 JOIN department d ON d.name = t.dept AND d.deleted_at IS NULL
 JOIN member m     ON m.department_id = d.id AND m.idx = (t.no - 1) % m.total
-JOIN member first ON first.department_id = d.id AND first.idx = 0
+JOIN member fm    ON fm.department_id = d.id AND fm.idx = 0
 LEFT JOIN member h ON h.department_id = d.id AND h.id = d.head_id
 WHERE NOT EXISTS (SELECT 1 FROM task x WHERE x.department_id = d.id AND x.title = t.title);
 
