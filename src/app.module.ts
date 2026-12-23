@@ -26,6 +26,7 @@ import { NotificationModule } from './notification/notification.module';
 import { Salary } from './entity/salary.entity';
 import { SalaryModule } from './salary/salary.module';
 import { ChatbotModule } from './chatbot/chatbot.module';
+import { TaskModule } from './task/task.module';
 
 // Nilai env selalu berupa string, sehingga "false" harus dipetakan ke false.
 const isEnvTrue = (value?: string): boolean =>
@@ -73,6 +74,7 @@ const isEnvTrue = (value?: string): boolean =>
     NotificationModule,
     SalaryModule,
     ChatbotModule,
+    TaskModule,
   ],
   controllers: [AppController],
   providers: [AppService],
