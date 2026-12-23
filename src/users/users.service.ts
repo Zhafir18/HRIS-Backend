@@ -104,6 +104,8 @@ export class UsersService {
     }
 
     const [data, total] = await qb
+      .orderBy('user.username', 'ASC')
+      .addOrderBy('user.id', 'ASC')
       .skip(skip)
       .take(limit)
       .getManyAndCount();

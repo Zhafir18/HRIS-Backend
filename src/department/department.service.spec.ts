@@ -6,7 +6,7 @@ import { DepartmentController } from './department.controller';
 import { DepartmentService } from './department.service';
 import { UpdateDepartmentDto } from './dto/department.dto';
 
-function setup({ member = null as any, taskCount = 0, members = [] as any[] } = {}) {
+function setup({ member = null as any, taskCount = 0, members = [] as any[], userCount = 0 } = {}) {
   const departments = {
     findOne: jest.fn().mockResolvedValue({ id: 'd1', name: 'IT', head_id: null }),
     save: jest.fn(async (v) => v),
@@ -15,6 +15,7 @@ function setup({ member = null as any, taskCount = 0, members = [] as any[] } = 
   const users = {
     findOne: jest.fn().mockResolvedValue(member),
     find: jest.fn().mockResolvedValue(members),
+    count: jest.fn().mockResolvedValue(userCount),
   };
   const tasks = { count: jest.fn().mockResolvedValue(taskCount) };
   const service = new DepartmentService(departments as any, users as any, tasks as any);
@@ -54,6 +55,16 @@ describe('DepartmentService', () => {
     await service.remove('d1');
     expect(tasks.count).toHaveBeenCalledWith({ where: { department_id: 'd1' } });
     expect(departments.remove).toHaveBeenCalled();
+  });
+
+  it('refuses to delete a department that still has users, soft-deleted included', async () => {
+    const { service, departments, users } = setup({ userCount: 1 });
+    await expect(service.remove('d1')).rejects.toThrow(
+      new ConflictException('This department still has users and cannot be deleted'),
+    );
+    // No deleted_at filter: soft-deleted rows still reference the department.
+    expect(users.count).toHaveBeenCalledWith({ where: { department_id: 'd1' } });
+    expect(departments.remove).not.toHaveBeenCalled();
   });
 });
 

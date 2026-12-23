@@ -61,6 +61,10 @@ export class DepartmentService {
     if (await this.taskRepository.count({ where: { department_id: id } })) {
       throw new ConflictException('This department still has tasks and cannot be deleted');
     }
+    // Likewise for users: deleted_at is a plain column, so this counts soft-deleted rows too.
+    if (await this.usersRepository.count({ where: { department_id: id } })) {
+      throw new ConflictException('This department still has users and cannot be deleted');
+    }
     await this.departmentRepository.remove(department);
   }
 }
