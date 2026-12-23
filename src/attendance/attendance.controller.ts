@@ -17,6 +17,7 @@ import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { RolesDecorator } from 'src/auth/roles.decorator';
 import { CheckInDto } from './dto/check-in.dto';
+import { CheckOutDto } from './dto/check-out.dto';
 
 @Controller('attendance')
 export class AttendanceController {
@@ -111,7 +112,7 @@ export class AttendanceController {
 
   @UseGuards(JwtAuthGuard)
   @Post('check-out')
-  checkOut(@Req() req) {
-    return this.attendanceService.checkOut(req.user.userId);
+  checkOut(@Req() req, @Body() body?: CheckOutDto) {
+    return this.attendanceService.checkOut(req.user.userId, body);
   }
 }
