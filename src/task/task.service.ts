@@ -191,15 +191,22 @@ export class TaskService {
 
   async addAttachment(actor: Actor, id: string, { file_name, data }: CreateTaskAttachmentDto) {
     const task = await this.findTask(id);
-    const department = await this.findDepartment(task.department_id);
-    if (!canAttach(task, department, actor)) {
-      throw new ForbiddenException('You cannot add files to this task');
-    }
+    let department = await this.findDepartment(task.department_id);
+    this.requireAttach(task, department, actor);
     const file = parseAttachment(file_name, data);
 
     // Locking the task makes concurrent uploads count one after the other.
     const attachment = await this.attachments.manager.transaction(async (manager) => {
-      await manager.findOne(Task, { where: { id }, lock: { mode: 'pessimistic_write' } });
+      // The task may have changed since the check above, so check the locked row again.
+      const locked = await manager.findOne(Task, {
+        where: { id, deleted_at: IsNull() },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!locked) throw new NotFoundException('Task not found');
+      const current = await manager.findOne(Department, { where: { id: locked.department_id } });
+      if (!current) throw new NotFoundException('Department not found');
+      this.requireAttach(locked, current, actor);
+      department = current;
       const count = await manager.count(TaskAttachment, {
         where: { task_id: id, deleted_at: IsNull() },
       });
@@ -245,6 +252,12 @@ export class TaskService {
       throw new ForbiddenException('You cannot delete this file');
     }
     await this.attachments.update(attachment.id, { deleted_at: new Date() });
+  }
+
+  private requireAttach(task: Task, department: Department, actor: Actor) {
+    if (!canAttach(task, department, actor)) {
+      throw new ForbiddenException('You cannot add files to this task');
+    }
   }
 
   private fields(data: SaveTaskDto) {

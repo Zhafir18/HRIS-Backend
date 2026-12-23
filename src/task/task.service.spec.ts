@@ -67,8 +67,13 @@ function setup(status = TaskStatus.TODO) {
     }),
     find: jest.fn(async ({ where }) => Object.values(users).filter((u) => matches(u, where))),
   };
+  // The rows as re-read inside the upload transaction.
+  const locked = {
+    task: { ...task },
+    department: { id: 'd1', name: 'IT', head_id: 'head' },
+  };
   const manager = {
-    findOne: jest.fn().mockResolvedValue(task),
+    findOne: jest.fn(async (entity, _) => (entity === Task ? locked.task : locked.department)),
     count: jest.fn().mockResolvedValue(0),
     save: jest.fn(async (_, v) => ({ id: 'a1', ...v })),
   };
@@ -87,7 +92,7 @@ function setup(status = TaskStatus.TODO) {
     notifications as any,
     attachments as any,
   );
-  return { service, task, tasks, comments, notifications, attachments, manager };
+  return { service, task, tasks, comments, notifications, attachments, manager, locked };
 }
 
 const input = { title: 'Report', assignee_id: 'm1' };
@@ -305,7 +310,7 @@ describe('TaskService attachments', () => {
     manager.count.mockResolvedValue(5);
     await expect(service.addAttachment(member, 't1', file)).rejects.toThrow(BadRequestException);
     expect(manager.findOne).toHaveBeenCalledWith(Task, {
-      where: { id: 't1' },
+      where: { id: 't1', deleted_at: IsNull() },
       lock: { mode: 'pessimistic_write' },
     });
     expect(manager.count).toHaveBeenCalledWith(TaskAttachment, {
@@ -316,6 +321,31 @@ describe('TaskService attachments', () => {
     );
     expect(manager.save).not.toHaveBeenCalled();
     expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it('reports a task deleted before the lock as missing', async () => {
+    const { service, manager, locked } = setup();
+    locked.task = null as any;
+    await expect(service.addAttachment(member, 't1', file)).rejects.toThrow(NotFoundException);
+    expect(manager.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['marked done', { status: TaskStatus.DONE }],
+    ['reassigned', { assignee_id: 'm2' }],
+  ])('refuses the assignee when the task was %s before the lock', async (_, change) => {
+    const { service, manager, notifications, locked } = setup();
+    Object.assign(locked.task, change);
+    await expect(service.addAttachment(member, 't1', file)).rejects.toThrow(ForbiddenException);
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a head who was replaced before the lock', async () => {
+    const { service, manager, locked } = setup();
+    locked.department.head_id = 'm2';
+    await expect(service.addAttachment(head, 't1', file)).rejects.toThrow(ForbiddenException);
+    expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('refuses an invalid file', async () => {
