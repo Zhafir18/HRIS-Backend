@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -128,15 +129,21 @@ export class TaskService {
 
     task.status = next;
     task.completed_at = next === TaskStatus.DONE ? new Date() : null;
-    await this.tasks.update(id, { status: next, completed_at: task.completed_at });
+    const { affected } = await this.tasks.update(
+      { id, status: previous, deleted_at: IsNull() },
+      { status: next, completed_at: task.completed_at },
+    );
+    if (affected === 0) {
+      throw new ConflictException('This task was changed by someone else, please reload');
+    }
 
     if (next === TaskStatus.REVIEW) {
       const head = await this.effectiveHeadId(department);
       await this.notify(actor, [head], 'Task ready for review', `"${task.title}" is ready for review.`);
     } else if (next === TaskStatus.DONE) {
-      await this.notify(actor, [task.assignee_id], 'Task approved', `"${task.title}" was marked done.`);
+      await this.notify(actor, [this.activeAssigneeId(task)], 'Task approved', `"${task.title}" was marked done.`);
     } else if (previous === TaskStatus.REVIEW) {
-      await this.notify(actor, [task.assignee_id], 'Task returned', `"${task.title}" was sent back.`);
+      await this.notify(actor, [this.activeAssigneeId(task)], 'Task returned', `"${task.title}" was sent back.`);
     }
     return { id, status: next };
   }
@@ -156,7 +163,12 @@ export class TaskService {
     );
     const department = await this.findDepartment(task.department_id);
     const head = await this.effectiveHeadId(department);
-    await this.notify(actor, [task.assignee_id, head], 'New comment', `New comment on "${task.title}".`);
+    await this.notify(
+      actor,
+      [this.activeAssigneeId(task), head],
+      'New comment',
+      `New comment on "${task.title}".`,
+    );
     return { id: comment.id };
   }
 
@@ -183,9 +195,15 @@ export class TaskService {
       completed_at: task.completed_at,
       created_at: task.created_at,
       assignee: publicUser(assignee),
-      assigneeActive:
-        !!assignee && !assignee.deleted_at && assignee.department_id === task.department_id,
+      assigneeActive: !!this.activeAssigneeId(task),
     };
+  }
+
+  // Null once the assignee is deleted or has left the task's department.
+  private activeAssigneeId({ assignee, department_id }: Task): string | null {
+    return assignee && !assignee.deleted_at && assignee.department_id === department_id
+      ? assignee.id
+      : null;
   }
 
   private async findTask(id: string): Promise<Task> {

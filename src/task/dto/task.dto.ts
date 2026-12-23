@@ -12,6 +12,8 @@ import {
 import { TaskPriority, TaskStatus } from 'src/entity/task.entity';
 
 const trim = ({ value }) => (typeof value === 'string' ? value.trim() : value);
+// Postgres returns lowercase UUIDs; the service compares them as strings.
+const lowercase = ({ value }) => (typeof value === 'string' ? value.toLowerCase() : value);
 
 export class SaveTaskDto {
   @Transform(trim)
@@ -24,6 +26,7 @@ export class SaveTaskDto {
   @IsOptional()
   description?: string;
 
+  @Transform(lowercase)
   @IsUUID()
   assignee_id: string;
 
@@ -32,7 +35,7 @@ export class SaveTaskDto {
   priority?: TaskPriority;
 
   @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsOptional()
   due_date?: string;
 }
@@ -51,10 +54,12 @@ export class CreateTaskCommentDto {
 }
 
 export class TaskBoardQueryDto {
+  @Transform(lowercase)
   @IsUUID()
   @IsOptional()
   departmentId?: string;
 
+  @Transform(lowercase)
   @IsUUID()
   @IsOptional()
   assigneeId?: string;

@@ -1,4 +1,10 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { IsNull } from 'typeorm';
 import { TaskStatus } from 'src/entity/task.entity';
 import { TaskService } from './task.service';
 import type { Actor } from './task.policy';
@@ -7,10 +13,26 @@ const head: Actor = { userId: 'head', department_id: 'd1', role: { name: 'Employ
 const member: Actor = { userId: 'm1', department_id: 'd1', role: { name: 'Employee' } };
 const outsider: Actor = { userId: 'x', department_id: 'd2', role: { name: 'Employee' } };
 
+const admin: Actor = { userId: 'adm', department_id: null, role: { name: 'Admin' } };
+
+const person = (id: string, username: string, deleted_at: Date | null = null) => ({
+  id,
+  username,
+  email: `${id}@example.test`,
+  department_id: 'd1',
+  deleted_at,
+});
+
 const users = {
-  head: { id: 'head', username: 'Head', department_id: 'd1', deleted_at: null },
-  m1: { id: 'm1', username: 'Member', department_id: 'd1', deleted_at: null },
+  head: person('head', 'Head'),
+  m1: person('m1', 'Member'),
+  m2: person('m2', 'Second'),
+  gone: person('gone', 'Gone', new Date()),
 };
+
+// Deleted rows are hidden only when the query asks for it, like the real repository.
+const matches = (user: (typeof users)['head'], where: any) =>
+  user.department_id === where.department_id && !('deleted_at' in where && user.deleted_at);
 
 function setup(status = TaskStatus.TODO) {
   const task = {
@@ -18,7 +40,7 @@ function setup(status = TaskStatus.TODO) {
     department_id: 'd1',
     title: 'Report',
     assignee_id: 'm1',
-    assignee: users.m1,
+    assignee: { ...users.m1 },
     status,
     completed_at: null,
   };
@@ -27,7 +49,7 @@ function setup(status = TaskStatus.TODO) {
     find: jest.fn().mockResolvedValue([task]),
     create: jest.fn((v) => v),
     save: jest.fn(async (v) => ({ id: 't1', ...v })),
-    update: jest.fn(),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
   };
   const comments = {
     find: jest.fn().mockResolvedValue([]),
@@ -40,9 +62,9 @@ function setup(status = TaskStatus.TODO) {
   const userRepo = {
     findOne: jest.fn(async ({ where }) => {
       const user = users[where.id];
-      return user && user.department_id === where.department_id ? user : null;
+      return user && matches(user, where) ? user : null;
     }),
-    find: jest.fn().mockResolvedValue(Object.values(users)),
+    find: jest.fn(async ({ where }) => Object.values(users).filter((u) => matches(u, where))),
   };
   const notifications = { create: jest.fn() };
   const service = new TaskService(
@@ -119,5 +141,102 @@ describe('TaskService', () => {
     const { service, notifications } = setup();
     notifications.create.mockRejectedValue(new Error('ws down'));
     await expect(service.create(head, input)).resolves.toBeDefined();
+  });
+
+  it('refuses a deleted assignee', async () => {
+    const { service, tasks } = setup();
+    await expect(service.create(head, { ...input, assignee_id: 'gone' })).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(tasks.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['without a department', admin],
+    ['in the department', { ...admin, department_id: 'd1' }],
+  ])('refuses create, edit, delete and status change by an admin %s', async (_, actor) => {
+    const { service, tasks } = setup();
+    await expect(service.create(actor, input)).rejects.toThrow(ForbiddenException);
+    await expect(service.update(actor, 't1', input)).rejects.toThrow(ForbiddenException);
+    await expect(service.remove(actor, 't1')).rejects.toThrow(ForbiddenException);
+    await expect(service.changeStatus(actor, 't1', TaskStatus.REVIEW)).rejects.toThrow(
+      ForbiddenException,
+    );
+    expect(tasks.save).not.toHaveBeenCalled();
+    expect(tasks.update).not.toHaveBeenCalled();
+  });
+
+  it('lets an admin view and comment in another department', async () => {
+    const { service, comments } = setup();
+    const outsideAdmin = { ...admin, department_id: 'd2' };
+    await expect(service.board(outsideAdmin, { departmentId: 'd1' })).resolves.toMatchObject({
+      isHead: false,
+    });
+    await expect(service.findOne(outsideAdmin, 't1')).resolves.toMatchObject({ id: 't1' });
+    await service.addComment(outsideAdmin, 't1', 'noted');
+    expect(comments.save).toHaveBeenCalledWith(
+      expect.objectContaining({ task_id: 't1', user_id: 'adm' }),
+    );
+  });
+
+  it('validates and notifies a new assignee on reassignment', async () => {
+    const { service, tasks, notifications } = setup();
+    for (const assignee_id of ['x', 'gone']) {
+      await expect(service.update(head, 't1', { ...input, assignee_id })).rejects.toThrow(
+        BadRequestException,
+      );
+    }
+    expect(tasks.update).not.toHaveBeenCalled();
+
+    await service.update(head, 't1', { ...input, assignee_id: 'm2' });
+    expect(tasks.update).toHaveBeenCalledWith('t1', expect.objectContaining({ assignee_id: 'm2' }));
+    expect(notifications.create.mock.calls.map((c) => c.slice(0, 2))).toEqual([['m2', 'New task']]);
+  });
+
+  it('notifies the assignee when a task is returned from review', async () => {
+    const { service, notifications } = setup(TaskStatus.REVIEW);
+    await service.changeStatus(head, 't1', TaskStatus.IN_PROGRESS);
+    expect(notifications.create).toHaveBeenCalledWith('m1', 'Task returned', expect.any(String));
+  });
+
+  it('updates the status only if it has not changed in the meantime', async () => {
+    const { service, tasks } = setup(TaskStatus.IN_PROGRESS);
+    await service.changeStatus(member, 't1', TaskStatus.REVIEW);
+    expect(tasks.update).toHaveBeenCalledWith(
+      { id: 't1', status: TaskStatus.IN_PROGRESS, deleted_at: IsNull() },
+      { status: TaskStatus.REVIEW, completed_at: null },
+    );
+  });
+
+  it('reports a conflict and sends nothing when the task changed in the meantime', async () => {
+    const { service, tasks, notifications } = setup(TaskStatus.IN_PROGRESS);
+    tasks.update.mockResolvedValue({ affected: 0 });
+    await expect(service.changeStatus(member, 't1', TaskStatus.REVIEW)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['moved to another department', { department_id: 'd2' }],
+    ['deleted', { deleted_at: new Date() }],
+  ])('does not notify an assignee who was %s', async (_, change) => {
+    const { service, task, notifications } = setup(TaskStatus.REVIEW);
+    Object.assign(task.assignee, change);
+    await service.addComment(head, 't1', 'ping');
+    await service.changeStatus(head, 't1', TaskStatus.DONE);
+    task.status = TaskStatus.REVIEW;
+    await service.changeStatus(head, 't1', TaskStatus.TODO);
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it('never returns email addresses', async () => {
+    const { service, comments } = setup();
+    comments.find.mockResolvedValue([{ id: 'c1', body: 'hi', user: users.m2 }]);
+    const responses = [
+      await service.board(head, {}),
+      await service.findOne(head, 't1'),
+    ];
+    expect(JSON.stringify(responses)).not.toMatch(/email|@example/);
   });
 });
