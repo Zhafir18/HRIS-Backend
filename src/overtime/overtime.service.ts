@@ -25,7 +25,10 @@ export class OvertimeService extends RequestService<OvertimeRequest> {
   }
 
   protected async check(manager: EntityManager, employee: Users, data: CreateOvertimeDto): Promise<void> {
-    const problem = overtimeProblem(data, wibDate(new Date()));
+    const problem = overtimeProblem(data, {
+      today: wibDate(new Date()),
+      accountCreated: wibDate(employee.created_at),
+    });
     if (problem) throw new BadRequestException(problem);
 
     // The days around it too: overtime can run past midnight.
