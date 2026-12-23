@@ -8,9 +8,12 @@ import * as crypto from 'crypto';
 import { RegisterDto } from "src/users/dto/users.dto";
 import { Roles } from "src/entity/roles.entity";
 import { MailService } from "src/mail/mail.service";
+import { LoginAttempts } from "./login-attempts";
 
 @Injectable()
 export class AuthService {
+  private readonly loginAttempts = new LoginAttempts();
+
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
@@ -33,6 +36,8 @@ export class AuthService {
   }
 
   async login(email: string, password: string) {
+    this.loginAttempts.register(email);
+
     const user = await this.usersService.findByEmail(email);
 
     if (!user) {
@@ -44,6 +49,8 @@ export class AuthService {
     if (!isMatch) {
       throw new UnauthorizedException('Password salah');
     }
+
+    this.loginAttempts.clear(email);
 
     const payload = {
       id: user.id,
@@ -88,6 +95,7 @@ export class AuthService {
       reset_password_token: null,
       reset_password_expires: null,
     });
+    this.loginAttempts.clear(user.email);
 
     return { message: 'Password berhasil diubah. Silakan login kembali.' };
   }
