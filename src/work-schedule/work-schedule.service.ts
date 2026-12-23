@@ -15,6 +15,9 @@ const toView = ({ id, effective_from, start_time, end_time, grace_minutes }: Wor
   grace_minutes,
 });
 
+// Any fixed number will do, as long as no other advisory lock uses it.
+const SCHEDULE_LOCK = 7_201_002;
+
 @Injectable()
 export class WorkScheduleService {
   constructor(
@@ -25,6 +28,15 @@ export class WorkScheduleService {
   /** The schedule in force on a WIB date. Inside a transaction, pass its manager. */
   async forDate(date: string, manager: EntityManager = this.schedules.manager): Promise<Schedule> {
     return scheduleFor(await manager.find(WorkSchedule), date);
+  }
+
+  /**
+   * Like forDate, but new hours cannot be saved until the transaction ends. Otherwise a
+   * check-in could store a status from the old hours just after save() updated that day.
+   */
+  async forDateLocked(date: string, manager: EntityManager): Promise<Schedule> {
+    await manager.query('SELECT pg_advisory_xact_lock_shared($1)', [SCHEDULE_LOCK]);
+    return this.forDate(date, manager);
   }
 
   async overview() {
@@ -46,6 +58,7 @@ export class WorkScheduleService {
       throw new BadRequestException('The end time must be after the start time');
     }
     return this.schedules.manager.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock($1)', [SCHEDULE_LOCK]);
       // One statement, so two simultaneous saves for a date cannot clash.
       await manager.upsert(WorkSchedule, { ...data }, ['effective_from']);
       if (data.effective_from === today) await this.recheckDay(manager, today, data);

@@ -29,6 +29,8 @@ export interface SalaryItem {
 /** Attendance of the month as it was when the slip was made. */
 export interface SalaryAttendance {
   work_days_in_month: number;
+  /** Working days before the first or after the last day. Missing in older slips. */
+  not_employed?: number;
   present: number;
   late: number;
   absent: number;

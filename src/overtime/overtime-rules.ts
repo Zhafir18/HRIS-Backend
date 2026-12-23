@@ -23,11 +23,11 @@ export const overtimeHours = (start_time: string, end_time: string): number =>
 /** Why a period is refused, or null. */
 export function overtimeProblem(
   { date, start_time, end_time }: OvertimePeriod,
-  { today, accountCreated }: { today: string; accountCreated: string },
+  { today, firstDay }: { today: string; firstDay: string },
 ): string | null {
   if (date < addDays(today, -31)) return 'Overtime can go back at most 31 days';
   if (date > addDays(today, 31)) return 'Overtime can be requested at most 31 days ahead';
-  if (date < accountCreated) return 'This day is before your account was created';
+  if (date < firstDay) return 'This day is before the first day of employment';
   if (minutes(start_time, end_time) > MAX_MINUTES) return 'Overtime can be at most 12 hours';
   return null;
 }

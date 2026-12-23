@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { IsNull } from 'typeorm';
 import { AttendanceStatus } from 'src/entity/attendance.entity';
 import { DEFAULT_SCHEDULE } from 'src/work-schedule/schedule';
 import { AttendanceService } from './attendance.service';
@@ -17,8 +18,10 @@ describe('AttendanceService', () => {
     create: jest.fn((value) => value),
     save: jest.fn(async (value) => value),
     findOne: jest.fn(),
+    update: jest.fn(),
+    findOneByOrFail: jest.fn(),
   };
-  const schedules = { forDate: jest.fn() };
+  const schedules = { forDateLocked: jest.fn() };
   let service: AttendanceService;
 
   beforeEach(() => {
@@ -26,7 +29,7 @@ describe('AttendanceService', () => {
     for (const method of ['where', 'andWhere', 'leftJoinAndSelect', 'orderBy', 'skip', 'take']) {
       qb[method] = jest.fn(() => qb);
     }
-    schedules.forDate.mockResolvedValue(DEFAULT_SCHEDULE);
+    schedules.forDateLocked.mockResolvedValue(DEFAULT_SCHEDULE);
     qb.getOne = jest.fn().mockResolvedValue(null);
     qb.getManyAndCount = jest.fn().mockResolvedValue([[], 0]);
     service = new AttendanceService(
@@ -64,10 +67,10 @@ describe('AttendanceService', () => {
 
   it('uses the work hours of the WIB day', async () => {
     setNow('2026-12-23T06:50:00+07:00');
-    schedules.forDate.mockResolvedValue({ start_time: '06:30', end_time: '15:00', grace_minutes: 20 });
+    schedules.forDateLocked.mockResolvedValue({ start_time: '06:30', end_time: '15:00', grace_minutes: 20 });
 
     await expect(service.checkIn('u1', {})).resolves.toMatchObject({ status: AttendanceStatus.TELAT });
-    expect(schedules.forDate).toHaveBeenCalledWith('2026-12-23');
+    expect(schedules.forDateLocked).toHaveBeenCalledWith('2026-12-23', manager);
   });
 
   it('looks again after locking the employee', async () => {
@@ -89,27 +92,39 @@ describe('AttendanceService', () => {
   it('checks out within the WIB day', async () => {
     setNow('2026-12-23T17:05:00+07:00');
     qb.getOne.mockResolvedValue({ id: 'a1' });
+    attendanceRepository.update.mockResolvedValue({ affected: 1 });
+    attendanceRepository.findOneByOrFail.mockResolvedValue({ id: 'a1' });
     await service.checkOut('u1');
 
     expect(rangeParams()).toEqual(DAY);
   });
 
-  it('keeps the check-in place and photo at check-out', async () => {
+  it('writes only its own columns at check-out, and only when there is none yet', async () => {
     setNow('2026-12-23T17:05:00+07:00');
-    const checkIn = { latitude: 1, longitude: 2, location: 'Office', face_recognition: 'in.png' };
-    qb.getOne.mockResolvedValue({ id: 'a1', ...checkIn });
+    qb.getOne.mockResolvedValue({ id: 'a1', location: 'Office', face_recognition: 'in.png' });
+    attendanceRepository.update.mockResolvedValue({ affected: 1 });
+    attendanceRepository.findOneByOrFail.mockResolvedValue({ id: 'a1', face_recognition: 'in.png', check_out_photo: 'out.png' });
     const photo = 'data:image/jpeg;base64,AAAA';
+    const data = { latitude: 3, longitude: 4, location: 'Home', face_recognition: photo };
 
-    await expect(
-      service.checkOut('u1', { latitude: 3, longitude: 4, location: 'Home', face_recognition: photo }),
-    ).resolves.toMatchObject({
-      ...checkIn,
+    await expect(service.checkOut('u1', data)).resolves.toMatchObject({
       face_recognition: '/assets/face_recognition/in.png',
-      check_out_latitude: 3,
-      check_out_longitude: 4,
-      check_out_location: 'Home',
-      check_out_photo: photo,
+      check_out_photo: '/assets/face_recognition/out.png',
     });
+    expect(attendanceRepository.update).toHaveBeenCalledWith(
+      { id: 'a1', log_out_time: IsNull() },
+      {
+        log_out_time: new Date(),
+        updated_at: new Date(),
+        check_out_latitude: 3,
+        check_out_longitude: 4,
+        check_out_location: 'Home',
+        check_out_photo: photo,
+      },
+    );
+
+    attendanceRepository.update.mockResolvedValue({ affected: 0 });
+    await expect(service.checkOut('u1', data)).rejects.toThrow('User sudah check-out');
   });
 
   it('filters a single date by the WIB day', async () => {

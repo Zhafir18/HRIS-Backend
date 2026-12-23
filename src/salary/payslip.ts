@@ -7,13 +7,24 @@ const toCents = (amount: number): number => Math.round(amount * 100);
 
 /** Lines to start from, in whole rupiah. The Admin can change them before saving. */
 export function suggestedItems(base: number, overtimeRate: number, attendance: SalaryAttendance): SalaryItem[] {
-  const { work_days_in_month, absent, unpaid_leave, overtime_hours } = attendance;
-  const forDays = (days: number) =>
-    work_days_in_month > 0 ? Math.round((toCents(base) * days) / work_days_in_month / 100) : 0;
+  const { work_days_in_month, not_employed = 0, absent, unpaid_leave, overtime_hours } = attendance;
   const { EARNING, DEDUCTION } = SalaryItemType;
+
+  // Rounded on the running total, not per line: three lines each rounded up could
+  // together be more than the base. The frontend calculates it the same way.
+  const upTo = (days: number) =>
+    work_days_in_month > 0 ? Math.round((toCents(base) * days) / (work_days_in_month * 100)) : 0;
+  let counted = 0;
+  const deduction = (label: string, days: number): SalaryItem => {
+    const before = upTo(counted);
+    counted += days;
+    return { type: DEDUCTION, label: `${label} (${count(days, 'day')})`, amount: upTo(counted) - before };
+  };
+
   return [
-    { type: DEDUCTION, label: `Absent (${count(absent, 'day')})`, amount: forDays(absent) },
-    { type: DEDUCTION, label: `Unpaid leave (${count(unpaid_leave, 'day')})`, amount: forDays(unpaid_leave) },
+    deduction('Not employed', not_employed),
+    deduction('Absent', absent),
+    deduction('Unpaid leave', unpaid_leave),
     {
       type: EARNING,
       label: `Overtime (${count(overtime_hours, 'hour')})`,

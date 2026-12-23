@@ -7,6 +7,7 @@ import { RequestService } from 'src/approval/request.service';
 import { addDays, wibDate } from 'src/common/wib-time';
 import { OvertimeRequest } from 'src/entity/overtime-request.entity';
 import { Users } from 'src/entity/users.entity';
+import { firstDayOf } from 'src/profile/employment';
 import { overlaps, overtimeHours, overtimeProblem } from './overtime-rules';
 import { CreateOvertimeDto } from './overtime.dto';
 
@@ -29,7 +30,7 @@ export class OvertimeService extends RequestService<OvertimeRequest> {
   protected async check(manager: EntityManager, employee: Users, data: CreateOvertimeDto): Promise<void> {
     const problem = overtimeProblem(data, {
       today: wibDate(new Date()),
-      accountCreated: wibDate(employee.created_at),
+      firstDay: await firstDayOf(manager, employee),
     });
     if (problem) throw new BadRequestException(problem);
 

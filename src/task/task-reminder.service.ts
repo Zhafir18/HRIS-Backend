@@ -1,10 +1,10 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, IsNull, Not, Repository } from 'typeorm';
-import { ApprovalService } from 'src/approval/approval.service';
+import { Between, EntityManager, IsNull, Not, Repository } from 'typeorm';
 import { wibDate } from 'src/common/wib-time';
 import { Task, TaskStatus } from 'src/entity/task.entity';
-import { ReminderKind, reminderFor, reminderWindow } from './task-reminder';
+import { NotificationService } from 'src/notification/notification.service';
+import { ReminderKind, reminderFor, reminderReaders, reminderWindow } from './task-reminder';
 
 const FIRST_RUN_MS = 20_000;
 const INTERVAL_MS = 15 * 60_000;
@@ -22,7 +22,7 @@ export class TaskReminderService implements OnApplicationBootstrap, OnModuleDest
   constructor(
     @InjectRepository(Task)
     private readonly tasks: Repository<Task>,
-    private readonly approval: ApprovalService,
+    private readonly notifications: NotificationService,
   ) {}
 
   onApplicationBootstrap() {
@@ -62,25 +62,44 @@ export class TaskReminderService implements OnApplicationBootstrap, OnModuleDest
     for (const task of tasks) {
       const kind = reminderFor(task, now);
       if (!kind) continue;
-      const people = kind === 'overdue' ? [task.assignee, task.creator] : [task.assignee];
-      const userIds = new Set(people.filter((user) => user && !user.deleted_at).map(({ id }) => id));
-      // Unclaimed when nobody can hear it, so a new assignee still gets it.
-      if (userIds.size === 0 || !(await this.claim(task, kind))) continue;
-
-      const day = task.due_date === wibDate(now) ? 'today' : 'tomorrow';
-      await (kind === 'overdue'
-        ? this.approval.notify([...userIds], 'Task overdue', `"${task.title}" was due on ${task.due_date}.`)
-        : this.approval.notify([...userIds], 'Task due soon', `"${task.title}" is due ${day}.`));
+      try {
+        await this.send(task, kind, now);
+      } catch (error) {
+        // Only this task: it stays unclaimed when saving failed, so the next run tries again.
+        this.logger.warn(`Reminder for task ${task.id} failed: ${error instanceof Error ? error.message : error}`);
+      }
     }
+  }
+
+  private async send(task: Task, kind: ReminderKind, now: Date): Promise<void> {
+    const userIds = reminderReaders(task, kind);
+    // Unclaimed when nobody can hear it, so a new assignee still gets it.
+    if (userIds.length === 0) return;
+
+    const day = task.due_date === wibDate(now) ? 'today' : 'tomorrow';
+    const [title, message] =
+      kind === 'overdue'
+        ? ['Task overdue', `"${task.title}" was due on ${task.due_date}.`]
+        : ['Task due soon', `"${task.title}" is due ${day}.`];
+
+    // Together, so a task is never marked as announced without its notifications.
+    const saved = await this.tasks.manager.transaction(async (manager) =>
+      (await this.claim(manager, task, kind)) ? this.notifications.insert(manager, userIds, title, message) : [],
+    );
+    this.notifications.push(saved);
   }
 
   /**
    * One statement marks the task and says whether we were the one to do it, so two
    * servers never both send it. Raw SQL, because TypeORM would also change updated_at.
    */
-  private async claim({ id, due_date, assignee_id }: Task, kind: ReminderKind): Promise<boolean> {
+  private async claim(
+    manager: EntityManager,
+    { id, due_date, assignee_id }: Task,
+    kind: ReminderKind,
+  ): Promise<boolean> {
     const column = kind === 'overdue' ? 'overdue_notified_for' : 'due_soon_notified_for';
-    const [rows] = await this.tasks.query(
+    const [rows] = await manager.query(
       `UPDATE task SET ${column} = due_date
        WHERE id = $1 AND due_date = $2 AND assignee_id = $3 AND status <> 'done' AND deleted_at IS NULL
          AND ${column} IS DISTINCT FROM due_date

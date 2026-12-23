@@ -207,7 +207,10 @@ describe('TaskService', () => {
     expect(tasks.update).not.toHaveBeenCalled();
 
     await service.update(head, 't1', { ...input, assignee_id: 'm2' });
-    expect(tasks.update).toHaveBeenCalledWith('t1', expect.objectContaining({ assignee_id: 'm2' }));
+    expect(tasks.update).toHaveBeenCalledWith(
+      't1',
+      expect.objectContaining({ assignee_id: 'm2', due_soon_notified_for: null, overdue_notified_for: null }),
+    );
     expect(notifications.create.mock.calls.map((c) => c.slice(0, 2))).toEqual([['m2', 'New task']]);
   });
 

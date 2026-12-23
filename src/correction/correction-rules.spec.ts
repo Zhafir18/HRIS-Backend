@@ -3,7 +3,7 @@ import { correctionProblem } from './correction-rules';
 const check = (changes: object) =>
   correctionProblem(
     { date: '2026-12-20', check_in: '08:00', check_out: '17:00', ...changes },
-    { today: '2026-12-23', accountCreated: '2026-01-01', ...changes },
+    { today: '2026-12-23', firstDay: '2026-01-01', ...changes },
   );
 
 describe('correction rules', () => {
@@ -13,9 +13,9 @@ describe('correction rules', () => {
     expect(check({ date: '2026-11-21' })).toMatch(/31 days/);
   });
 
-  it('refuses days before the account', () => {
-    expect(check({ accountCreated: '2026-12-20' })).toBeNull();
-    expect(check({ accountCreated: '2026-12-21' })).toMatch(/account/);
+  it('refuses days before the first day', () => {
+    expect(check({ firstDay: '2026-12-20' })).toBeNull();
+    expect(check({ firstDay: '2026-12-21' })).toMatch(/first day/);
   });
 
   it('needs a check-out after the check-in', () => {

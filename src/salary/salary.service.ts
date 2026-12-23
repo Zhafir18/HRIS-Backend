@@ -61,7 +61,9 @@ export class SalaryService {
       .createQueryBuilder('salary')
       .leftJoinAndSelect('salary.user', 'user')
       .orderBy('salary.year', 'DESC')
-      .addOrderBy('salary.month', 'DESC');
+      .addOrderBy('salary.month', 'DESC')
+      // Without it, slips of one month could change places between pages.
+      .addOrderBy('salary.id', 'ASC');
 
     if (userId) {
       qb.where('salary.user_id = :userId', { userId });
@@ -117,6 +119,9 @@ export class SalaryService {
     if (net < 0) throw new BadRequestException('The deductions are higher than the pay');
     if (net > MAX_AMOUNT) throw new BadRequestException('The net pay is too high');
     const { attendance } = await this.attendanceOf(user_id, year, month);
+    if (attendance.not_employed >= attendance.work_days_in_month) {
+      throw new BadRequestException('This employee did not work here in this month');
+    }
     return {
       amount: net,
       base_salary,
@@ -128,9 +133,10 @@ export class SalaryService {
   private async attendanceOf(userId: string, year: number, month: number) {
     const recap = await this.recap.ofEmployee(userId, monthOf(year, month));
     if (!recap) throw new NotFoundException('Employee not found');
-    const { summary, work_days_in_month, has_holidays, month_finished } = recap;
-    const attendance: SalaryAttendance = {
+    const { summary, work_days_in_month, not_employed, has_holidays, month_finished } = recap;
+    const attendance: SalaryAttendance & { not_employed: number } = {
       work_days_in_month,
+      not_employed,
       present: summary.present,
       late: summary.late,
       absent: summary.absent,

@@ -128,7 +128,11 @@ export class TaskService {
     const reassigned = data.assignee_id !== task.assignee_id;
     if (reassigned) await this.requireMember(data.assignee_id, task.department_id);
 
-    await this.tasks.update(id, this.fields(data));
+    await this.tasks.update(id, {
+      ...this.fields(data),
+      // The new assignee has not had the reminders of the previous one.
+      ...(reassigned ? { due_soon_notified_for: null, overdue_notified_for: null } : {}),
+    });
     if (reassigned) {
       await this.notify(actor, [data.assignee_id], 'New task', `You were assigned "${data.title}".`);
     }

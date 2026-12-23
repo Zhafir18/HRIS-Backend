@@ -77,7 +77,7 @@ const isWeekend = (date: string): boolean => [0, 6].includes(new Date(date).getU
 const round = (value: number): number => Math.round(value * 100) / 100;
 
 /** Whether a date lies between someone's first and last day. */
-const isEmployedOn = (date: string, { from, until }: Pick<RecapInput, 'from' | 'until'>): boolean =>
+export const isEmployedOn = (date: string, { from, until }: Pick<RecapInput, 'from' | 'until'>): boolean =>
   date >= from && (!until || date <= until);
 
 export function recapDays(input: RecapInput): RecapDay[] {

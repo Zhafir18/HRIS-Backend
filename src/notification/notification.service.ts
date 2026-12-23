@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Notification } from '../entity/notification.entity';
 import { NotificationGateway } from './notification.gateway';
 
@@ -31,14 +31,24 @@ export class NotificationService {
   async createMany(userIds: string[], title: string, message: string): Promise<void> {
     // In parts, because Postgres limits the number of values in one statement.
     for (let i = 0; i < userIds.length; i += 1000) {
-      const notifications = userIds
-        .slice(i, i + 1000)
-        .map((user_id) => this.notificationRepository.create({ user_id, title, message, is_read: false }));
-      // Also fills in the generated ids and dates, which the clients need.
-      await this.notificationRepository.insert(notifications);
-      for (const notification of notifications) {
-        this.notificationGateway.sendToUser(notification.user_id, notification);
-      }
+      const part = userIds.slice(i, i + 1000);
+      this.push(await this.insert(this.notificationRepository.manager, part, title, message));
+    }
+  }
+
+  /** Saves without telling the clients. In a transaction, call push() after it is committed. */
+  async insert(manager: EntityManager, userIds: string[], title: string, message: string): Promise<Notification[]> {
+    const notifications = userIds.map((user_id) =>
+      manager.create(Notification, { user_id, title, message, is_read: false }),
+    );
+    // Also fills in the generated ids and dates, which the clients need.
+    await manager.insert(Notification, notifications);
+    return notifications;
+  }
+
+  push(notifications: Notification[]): void {
+    for (const notification of notifications) {
+      this.notificationGateway.sendToUser(notification.user_id, notification);
     }
   }
 

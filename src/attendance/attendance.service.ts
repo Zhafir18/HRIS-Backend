@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Attendance, AttendanceStatus, WorkMode } from 'src/entity/attendance.entity';
 import { Users } from 'src/entity/users.entity';
 import { Office } from 'src/entity/office.entity';
@@ -191,10 +191,6 @@ export class AttendanceService {
     // Checked again under the lock below; this one avoids storing a photo for nothing.
     await requireNoCheckIn(this.attendanceRepository);
 
-    const status = isLate(now, await this.schedules.forDate(wibDate(now)))
-      ? AttendanceStatus.TELAT
-      : AttendanceStatus.TIDAK_TELAT;
-
     let work_mode = WorkMode.WFH;
     if (data.latitude && data.longitude) {
       const offices = await this.officeRepository.find();
@@ -227,7 +223,6 @@ export class AttendanceService {
       ...data,
       user_id,
       log_in_time: now,
-      status,
       work_mode,
       created_at: now,
       updated_at: now,
@@ -237,6 +232,8 @@ export class AttendanceService {
       // Locking the employee makes simultaneous check-ins wait, so only the first is saved.
       await manager.findOne(Users, { where: { id: user_id }, lock: { mode: 'pessimistic_write' } });
       await requireNoCheckIn(manager.getRepository(Attendance));
+      const schedule = await this.schedules.forDateLocked(wibDate(now), manager);
+      newData.status = isLate(now, schedule) ? AttendanceStatus.TELAT : AttendanceStatus.TIDAK_TELAT;
       return manager.save(newData);
     });
     return this.withPublicPhotos(saved);
@@ -259,23 +256,27 @@ export class AttendanceService {
     }
 
     // Kept apart from the check-in place and photo, which stay as they were.
+    const changes: Partial<Attendance> = { log_out_time: now, updated_at: now };
     if (data?.latitude != null && data?.longitude != null) {
-      attendance.check_out_latitude = Number(data.latitude);
-      attendance.check_out_longitude = Number(data.longitude);
+      changes.check_out_latitude = Number(data.latitude);
+      changes.check_out_longitude = Number(data.longitude);
     }
     if (typeof data?.location === 'string' && data.location.trim()) {
-      attendance.check_out_location = data.location.slice(0, 100);
+      changes.check_out_location = data.location.slice(0, 100);
     }
     if (typeof data?.face_recognition === 'string' && data.face_recognition) {
-      attendance.check_out_photo =
+      changes.check_out_photo =
         this.photoStorage === 'database'
           ? this.normalizeInlinePhoto(data.face_recognition)
           : await this.savePhotoToDisk(user_id, data.face_recognition);
     }
-    attendance.log_out_time = now;
-    attendance.updated_at = now;
 
-    return this.withPublicPhotos(await this.attendanceRepository.save(attendance));
+    // Only these columns, and only while there is no check-out: the row may have changed
+    // since it was read, by another check-out or by new work hours.
+    const own = { id: attendance.id };
+    const { affected } = await this.attendanceRepository.update({ ...own, log_out_time: IsNull() }, changes);
+    if (!affected) throw new BadRequestException('User sudah check-out');
+    return this.withPublicPhotos(await this.attendanceRepository.findOneByOrFail(own));
   }
 
   async findFiltered(

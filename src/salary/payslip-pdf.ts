@@ -87,7 +87,8 @@ export function payslipPdf(slip: Salary): Promise<Buffer> {
     y += 6;
     line(
       `Working days: ${a.work_days_in_month}   Present: ${a.present}   Late: ${a.late}   Absent: ${a.absent}   ` +
-        `Leave: ${a.leave_total} (unpaid: ${a.unpaid_leave})   Overtime: ${a.overtime_hours} hours`,
+        `Leave: ${a.leave_total} (unpaid: ${a.unpaid_leave})   Overtime: ${a.overtime_hours} hours` +
+        (a.not_employed ? `   Not employed: ${a.not_employed}` : ''),
       9,
     );
   }

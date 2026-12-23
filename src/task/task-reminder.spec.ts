@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { TaskStatus } from 'src/entity/task.entity';
-import { reminderFor } from './task-reminder';
+import { reminderFor, reminderReaders } from './task-reminder';
 import { TaskReminderService } from './task-reminder.service';
 
 const wib = (value: string) => new Date(`${value}:00+07:00`);
@@ -42,6 +42,18 @@ describe('task reminders', () => {
     expect(reminderFor(task('2026-12-24', { due_soon_notified_for: '2026-12-23' }), now)).toBe('due_soon');
     expect(reminderFor(task('2026-12-22', { due_soon_notified_for: '2026-12-22' }), now)).toBe('overdue');
     expect(reminderFor(task('2026-12-22', { overdue_notified_for: '2026-12-22' }), now)).toBeNull();
+  });
+
+  it('tells an active assignee of the department, and the creator only when overdue', () => {
+    const person = (id: string, changes: object = {}) => ({ id, department_id: 'it', deleted_at: null, ...changes }) as any;
+    const readers = (kind: 'due_soon' | 'overdue', assignee: any, creator = person('h')) =>
+      reminderReaders({ department_id: 'it', assignee, creator }, kind);
+    expect([readers('due_soon', person('a')), readers('overdue', person('a'))]).toEqual([['a'], ['a', 'h']]);
+    expect(readers('overdue', person('h'))).toEqual(['h']);
+    expect(readers('due_soon', person('a', { deleted_at: new Date() }))).toEqual([]);
+    expect(readers('due_soon', person('a', { department_id: 'hr' }))).toEqual([]);
+    expect(readers('overdue', person('a', { department_id: 'hr' }))).toEqual(['h']);
+    expect(readers('overdue', person('a'), person('h', { deleted_at: new Date() }))).toEqual(['a']);
   });
 
   describe('schedule', () => {

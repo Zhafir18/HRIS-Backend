@@ -8,12 +8,13 @@ import { Holiday } from 'src/entity/holiday.entity';
 import { LeaveRequest, LeaveStatus } from 'src/entity/leave-request.entity';
 import { OvertimeRequest } from 'src/entity/overtime-request.entity';
 import { Users } from 'src/entity/users.entity';
+import { firstDay } from 'src/profile/employment';
 import { workDays } from 'src/leave/leave-balance';
 import { WorkSchedule } from 'src/entity/work-schedule.entity';
 import { RequestStatus } from 'src/approval/approval-request.entity';
 import type { Actor } from 'src/approval/approval.service';
 import { visibleDepartment } from 'src/approval/department-scope';
-import { monthDates, recapDays, RecapInput, summarize } from './attendance-recap';
+import { isEmployedOn, monthDates, recapDays, RecapInput, summarize } from './attendance-recap';
 import { buildWorkbook, RecapEmployee } from './attendance-workbook';
 import { RecapQueryDto } from './dto/recap-query.dto';
 
@@ -39,14 +40,16 @@ export class AttendanceRecapService {
     const users = await this.manager.find(Users, { where: { id } });
     if (users.length === 0) return null;
 
-    const { employees, holidays, today } = await this.recapOf(users, month);
+    const { employees, periods, holidays, today } = await this.recapOf(users, month);
     const dates = monthDates(month);
     const [first, last] = [dates[0], dates[dates.length - 1]];
-    const nothing = { month, today, overtime: [], from: first, until: null };
+    const period = periods.get(id)!;
+    const workingDays = workDays({ start_date: first, end_date: last }, holidays);
     return {
       // Someone who did not work here that month is left out of the recap.
-      summary: employees[0]?.summary ?? summarize([], nothing),
-      work_days_in_month: workDays({ start_date: first, end_date: last }, holidays).length,
+      summary: employees[0]?.summary ?? summarize([], { month, today, overtime: [], ...period }),
+      work_days_in_month: workingDays.length,
+      not_employed: workingDays.filter((date) => !isEmployedOn(date, period)).length,
       has_holidays: holidays.size > 0,
       month_finished: today > last,
     };
@@ -102,10 +105,11 @@ export class AttendanceRecapService {
     const today = wibDate(new Date());
 
     const employees: RecapEmployee[] = [];
+    const periods = new Map<string, Pick<RecapInput, 'from' | 'until'>>();
     for (const user of users) {
-      // Whichever is later: nobody could check in before having an account.
-      const from = [wibDate(user.created_at), joinDates.get(user.id) ?? ''].sort()[1];
+      const from = firstDay(user.created_at, joinDates.get(user.id));
       const until = user.deleted_at ? wibDate(user.deleted_at) : null;
+      periods.set(user.id, { from, until });
       const own = recordsOf.get(user.id) ?? [];
       const wasEmployed = from <= last && (!until || until >= first);
       if (!wasEmployed && own.length === 0) continue;
@@ -133,7 +137,7 @@ export class AttendanceRecapService {
         days,
       });
     }
-    return { employees, holidays: new Set(holidayNames.keys()), today };
+    return { employees, periods, holidays: new Set(holidayNames.keys()), today };
   }
 }
 

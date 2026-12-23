@@ -4,7 +4,7 @@ const at = (date: string, start_time: string, end_time: string) => ({ date, star
 
 describe('overtime rules', () => {
   const today = '2026-12-23';
-  const accountCreated = '2026-01-01';
+  const firstDay = '2026-01-01';
 
   it.each([
     ['17:00', '19:30', 2.5],
@@ -18,23 +18,23 @@ describe('overtime rules', () => {
   });
 
   it('allows at most 12 hours, by the minute', () => {
-    expect(overtimeProblem(at(today, '18:00', '06:00'), { today, accountCreated })).toBeNull();
-    expect(overtimeProblem(at(today, '18:00', '06:01'), { today, accountCreated })).toMatch(/12 hours/);
-    expect(overtimeProblem(at(today, '17:00', '17:00'), { today, accountCreated })).toMatch(/12 hours/);
+    expect(overtimeProblem(at(today, '18:00', '06:00'), { today, firstDay })).toBeNull();
+    expect(overtimeProblem(at(today, '18:00', '06:01'), { today, firstDay })).toMatch(/12 hours/);
+    expect(overtimeProblem(at(today, '17:00', '17:00'), { today, firstDay })).toMatch(/12 hours/);
   });
 
   it('accepts 31 days back and ahead', () => {
-    const problem = (date: string) => overtimeProblem(at(date, '17:00', '18:00'), { today, accountCreated });
+    const problem = (date: string) => overtimeProblem(at(date, '17:00', '18:00'), { today, firstDay });
     expect([problem('2026-11-22'), problem('2027-01-23')]).toEqual([null, null]);
     expect(problem('2026-11-21')).toMatch(/31 days/);
     expect(problem('2027-01-24')).toMatch(/31 days/);
   });
 
-  it('refuses days before the account', () => {
+  it('refuses days before the first day', () => {
     const problem = (date: string) =>
-      overtimeProblem(at(date, '17:00', '18:00'), { today, accountCreated: '2026-12-20' });
+      overtimeProblem(at(date, '17:00', '18:00'), { today, firstDay: '2026-12-20' });
     expect(problem('2026-12-20')).toBeNull();
-    expect(problem('2026-12-19')).toMatch(/account/);
+    expect(problem('2026-12-19')).toMatch(/first day/);
   });
 
   it('sees an overlap, also across midnight', () => {

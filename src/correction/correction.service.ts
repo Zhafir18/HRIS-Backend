@@ -8,6 +8,7 @@ import { wibDate, wibDayRange, wibInstant, wibTime } from 'src/common/wib-time';
 import { AttendanceCorrection } from 'src/entity/attendance-correction.entity';
 import { Attendance, AttendanceStatus } from 'src/entity/attendance.entity';
 import { Users } from 'src/entity/users.entity';
+import { firstDayOf } from 'src/profile/employment';
 import { isLate } from 'src/work-schedule/schedule';
 import { WorkScheduleService } from 'src/work-schedule/work-schedule.service';
 import { correctionProblem } from './correction-rules';
@@ -37,7 +38,7 @@ export class CorrectionService extends RequestService<AttendanceCorrection> {
   protected async check(manager: EntityManager, employee: Users, data: CreateCorrectionDto): Promise<void> {
     const problem = correctionProblem(data, {
       today: wibDate(new Date()),
-      accountCreated: wibDate(employee.created_at),
+      firstDay: await firstDayOf(manager, employee),
     });
     if (problem) throw new BadRequestException(problem);
 
