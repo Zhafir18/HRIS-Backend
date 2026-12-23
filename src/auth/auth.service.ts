@@ -1,9 +1,12 @@
-import { Injectable, UnauthorizedException, BadRequestException } from "@nestjs/common";
+import { Injectable, UnauthorizedException, BadRequestException, InternalServerErrorException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { IsNull, Repository } from "typeorm";
 import { JwtService } from "@nestjs/jwt";
 import { UsersService } from "src/users/users.service";
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
-import { CreateUserDto } from "src/users/dto/users.dto";
+import { RegisterDto } from "src/users/dto/users.dto";
+import { Roles } from "src/entity/roles.entity";
 import { MailService } from "src/mail/mail.service";
 
 @Injectable()
@@ -12,10 +15,21 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private mailService: MailService,
+    @InjectRepository(Roles)
+    private rolesRepository: Repository<Roles>,
   ) {}
 
-  async register(data: CreateUserDto) {
-    return this.usersService.create(data);
+  async register({ username, email, password }: RegisterDto) {
+    const role = await this.rolesRepository.findOne({
+      where: { name: 'Employee', deleted_at: IsNull() },
+    });
+
+    if (!role) {
+      throw new InternalServerErrorException('Role Employee belum tersedia');
+    }
+
+    // Field disalin satu per satu agar role/departemen kiriman klien tidak ikut.
+    return this.usersService.create({ username, email, password, role_id: role.id });
   }
 
   async login(email: string, password: string) {

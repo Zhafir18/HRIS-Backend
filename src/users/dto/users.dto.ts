@@ -1,6 +1,7 @@
 import { IsString, IsEmail, IsOptional, IsUUID, MinLength } from 'class-validator';
 
-export class CreateUserDto {
+// Body registrasi publik. Role dan departemen sengaja tidak ada di sini.
+export class RegisterDto {
   @IsString()
   username: string;
 
@@ -10,7 +11,10 @@ export class CreateUserDto {
   @IsString()
   @MinLength(6)
   password: string;
+}
 
+// Hanya untuk POST /users (khusus Admin).
+export class CreateUserDto extends RegisterDto {
   @IsUUID()
   @IsOptional()
   role_id?: string;
