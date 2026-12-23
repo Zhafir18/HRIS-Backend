@@ -30,4 +30,17 @@ CREATE TABLE IF NOT EXISTS task_comment (
   deleted_at timestamp
 );
 
+CREATE TABLE IF NOT EXISTS task_attachment (
+  id uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+  task_id uuid NOT NULL REFERENCES task(id),
+  uploaded_by uuid NOT NULL REFERENCES "Users"(id),
+  file_name varchar(255) NOT NULL,
+  mime_type varchar(100) NOT NULL,
+  size int NOT NULL,
+  data text NOT NULL,
+  created_at timestamp NOT NULL DEFAULT now(),
+  updated_at timestamp NOT NULL DEFAULT now(),
+  deleted_at timestamp
+);
+
 COMMIT;

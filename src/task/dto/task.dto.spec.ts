@@ -1,6 +1,6 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { SaveTaskDto, TaskBoardQueryDto } from './task.dto';
+import { CreateTaskAttachmentDto, SaveTaskDto, TaskBoardQueryDto } from './task.dto';
 
 const UUID = 'a3bb189e-8bf9-4888-9912-ace4e6543002';
 
@@ -14,6 +14,19 @@ describe('task DTOs', () => {
     expect(await invalidFields(SaveTaskDto, { ...task, due_date: '2028-02-29' })).toEqual([]);
     expect(await invalidFields(SaveTaskDto, { ...task, due_date: '2026-02-30' })).toEqual(['due_date']);
     expect(await invalidFields(SaveTaskDto, { ...task, due_date: '2026-02-29' })).toEqual(['due_date']);
+  });
+
+  it('requires a file name of at most 255 characters and bounded data', async () => {
+    const file = { file_name: 'a.png', data: 'data:image/png;base64,AAAA' };
+    expect(await invalidFields(CreateTaskAttachmentDto, file)).toEqual([]);
+    for (const file_name of ['   ', 'a'.repeat(256), 'a\u0000.png', 5]) {
+      expect(await invalidFields(CreateTaskAttachmentDto, { ...file, file_name })).toEqual(['file_name']);
+    }
+    const data = 'A'.repeat(4_194_304 + 100); // 3 MB of base64 plus the longest prefix
+    expect(await invalidFields(CreateTaskAttachmentDto, { ...file, data })).toEqual([]);
+    for (const bad of [undefined, 'A'.repeat(4_300_000)]) {
+      expect(await invalidFields(CreateTaskAttachmentDto, { ...file, data: bad })).toEqual(['data']);
+    }
   });
 
   it('lowercases uppercase UUIDs', () => {

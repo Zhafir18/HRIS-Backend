@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { IsNull } from 'typeorm';
-import { TaskStatus } from 'src/entity/task.entity';
+import { Task, TaskStatus } from 'src/entity/task.entity';
+import { TaskAttachment } from 'src/entity/task-attachment.entity';
 import { TaskService } from './task.service';
 import type { Actor } from './task.policy';
 
@@ -66,6 +67,17 @@ function setup(status = TaskStatus.TODO) {
     }),
     find: jest.fn(async ({ where }) => Object.values(users).filter((u) => matches(u, where))),
   };
+  const manager = {
+    findOne: jest.fn().mockResolvedValue(task),
+    count: jest.fn().mockResolvedValue(0),
+    save: jest.fn(async (_, v) => ({ id: 'a1', ...v })),
+  };
+  const attachments = {
+    find: jest.fn().mockResolvedValue([]),
+    findOne: jest.fn().mockResolvedValue(null),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
+    manager: { transaction: jest.fn(async (work) => work(manager)) },
+  };
   const notifications = { create: jest.fn() };
   const service = new TaskService(
     tasks as any,
@@ -73,8 +85,9 @@ function setup(status = TaskStatus.TODO) {
     departments as any,
     userRepo as any,
     notifications as any,
+    attachments as any,
   );
-  return { service, task, tasks, comments, notifications };
+  return { service, task, tasks, comments, notifications, attachments, manager };
 }
 
 const input = { title: 'Report', assignee_id: 'm1' };
@@ -238,5 +251,149 @@ describe('TaskService', () => {
       await service.findOne(head, 't1'),
     ];
     expect(JSON.stringify(responses)).not.toMatch(/email|@example/);
+  });
+});
+
+describe('TaskService attachments', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64');
+  const file = { file_name: 'proof.png', data: `data:image/png;base64,${png}` };
+  const colleague: Actor = { userId: 'm2', department_id: 'd1', role: { name: 'Employee' } };
+  const stored = (uploaded_by: string) => ({ id: 'a1', task_id: 't1', uploaded_by });
+
+  it('stores the base64 without its prefix and notifies the head', async () => {
+    const { service, manager, notifications } = setup();
+    await expect(service.addAttachment(member, 't1', file)).resolves.toEqual({ id: 'a1' });
+    expect(manager.save).toHaveBeenCalledWith(TaskAttachment, {
+      task_id: 't1',
+      uploaded_by: 'm1',
+      file_name: 'proof.png',
+      mime_type: 'image/png',
+      size: 8,
+      data: png,
+    });
+    expect(notifications.create).toHaveBeenCalledWith('head', 'New attachment', expect.any(String));
+  });
+
+  it('lets the head upload to a done task without notifying themselves', async () => {
+    const { service, notifications } = setup(TaskStatus.DONE);
+    await expect(service.addAttachment(head, 't1', file)).resolves.toEqual({ id: 'a1' });
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it('keeps the upload when the notification fails', async () => {
+    const { service, notifications } = setup();
+    notifications.create.mockRejectedValue(new Error('ws down'));
+    await expect(service.addAttachment(member, 't1', file)).resolves.toEqual({ id: 'a1' });
+  });
+
+  it.each([
+    ['another member', colleague, TaskStatus.TODO],
+    ['an outsider', outsider, TaskStatus.TODO],
+    ['an admin', admin, TaskStatus.TODO],
+    ['an admin in the department', { ...admin, department_id: 'd1' }, TaskStatus.TODO],
+    ['the assignee of a done task', member, TaskStatus.DONE],
+    ['an assignee who left the department', { ...member, department_id: 'd2' }, TaskStatus.TODO],
+    ['a deleted assignee', { ...member, deleted_at: new Date() }, TaskStatus.TODO],
+  ])('refuses upload by %s', async (_, actor, status) => {
+    const { service, manager } = setup(status);
+    await expect(service.addAttachment(actor, 't1', file)).rejects.toThrow(ForbiddenException);
+    expect(manager.save).not.toHaveBeenCalled();
+  });
+
+  it('refuses a sixth active file, counting while the task row is locked', async () => {
+    const { service, manager, notifications } = setup();
+    manager.count.mockResolvedValue(5);
+    await expect(service.addAttachment(member, 't1', file)).rejects.toThrow(BadRequestException);
+    expect(manager.findOne).toHaveBeenCalledWith(Task, {
+      where: { id: 't1' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(manager.count).toHaveBeenCalledWith(TaskAttachment, {
+      where: { task_id: 't1', deleted_at: IsNull() },
+    });
+    expect(manager.findOne.mock.invocationCallOrder[0]).toBeLessThan(
+      manager.count.mock.invocationCallOrder[0],
+    );
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an invalid file', async () => {
+    const { service, manager } = setup();
+    await expect(
+      service.addAttachment(member, 't1', { file_name: 'proof.pdf', data: file.data }),
+    ).rejects.toThrow(BadRequestException);
+    expect(manager.save).not.toHaveBeenCalled();
+  });
+
+  it('lists attachments without their content or email addresses', async () => {
+    const { service, attachments } = setup();
+    const created_at = new Date();
+    const row = { id: 'a1', file_name: 'proof.png', mime_type: 'image/png', size: 8, created_at };
+    attachments.find.mockResolvedValue([{ ...row, data: png, uploader: users.m2 }]);
+    const result = await service.findOne(colleague, 't1');
+    expect(result.attachments).toStrictEqual([
+      { ...row, uploaded_by: { id: 'm2', username: 'Second' } },
+    ]);
+    expect(attachments.find).toHaveBeenCalledWith({
+      where: { task_id: 't1', deleted_at: IsNull() },
+      relations: ['uploader'],
+      order: { created_at: 'ASC' },
+    });
+  });
+
+  it.each([
+    ['a member', colleague],
+    ['an admin', admin],
+  ])('lets %s download a file as a data URL', async (_, actor) => {
+    const { service, attachments } = setup(TaskStatus.DONE);
+    attachments.findOne.mockResolvedValue({
+      id: 'a1',
+      file_name: 'proof.png',
+      mime_type: 'image/png',
+      data: png,
+    });
+    await expect(service.getAttachment(actor, 't1', 'a1')).resolves.toEqual({
+      id: 'a1',
+      file_name: 'proof.png',
+      mime_type: 'image/png',
+      data: file.data,
+    });
+    expect(attachments.findOne).toHaveBeenCalledWith({
+      where: { id: 'a1', task_id: 't1', deleted_at: IsNull() },
+      select: { id: true, file_name: true, mime_type: true, data: true },
+    });
+  });
+
+  it('refuses download by an outsider and reports a missing file or task', async () => {
+    const { service, attachments, tasks } = setup();
+    await expect(service.getAttachment(outsider, 't1', 'a1')).rejects.toThrow(ForbiddenException);
+    expect(attachments.findOne).not.toHaveBeenCalled();
+    await expect(service.getAttachment(member, 't1', 'a1')).rejects.toThrow(NotFoundException);
+    await expect(service.removeAttachment(member, 't1', 'a1')).rejects.toThrow(NotFoundException);
+    tasks.findOne.mockResolvedValue(null);
+    await expect(service.getAttachment(member, 't1', 'a1')).rejects.toThrow(NotFoundException);
+  });
+
+  it.each([
+    ['the head any file of a done task', head, 'm1', TaskStatus.DONE],
+    ['the assignee their own file', member, 'm1', TaskStatus.REVIEW],
+  ])('soft deletes for %s', async (_, actor, owner, status) => {
+    const { service, attachments } = setup(status);
+    attachments.findOne.mockResolvedValue(stored(owner));
+    await service.removeAttachment(actor, 't1', 'a1');
+    expect(attachments.update).toHaveBeenCalledWith('a1', { deleted_at: expect.any(Date) });
+  });
+
+  it.each([
+    ["the assignee for the head's file", member, 'head', TaskStatus.TODO],
+    ['the assignee once done', member, 'm1', TaskStatus.DONE],
+    ['another member, even the uploader', colleague, 'm2', TaskStatus.TODO],
+    ['an admin', admin, 'adm', TaskStatus.TODO],
+  ])('refuses delete by %s', async (_, actor, owner, status) => {
+    const { service, attachments } = setup(status);
+    attachments.findOne.mockResolvedValue(stored(owner));
+    await expect(service.removeAttachment(actor, 't1', 'a1')).rejects.toThrow(ForbiddenException);
+    expect(attachments.update).not.toHaveBeenCalled();
   });
 });

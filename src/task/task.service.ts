@@ -7,14 +7,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { FindOptionsSelect, IsNull, Repository } from 'typeorm';
 import { Task, TaskPriority, TaskStatus } from 'src/entity/task.entity';
 import { TaskComment } from 'src/entity/task-comment.entity';
+import { TaskAttachment } from 'src/entity/task-attachment.entity';
 import { Department } from 'src/entity/department.entity';
 import { Users } from 'src/entity/users.entity';
 import { NotificationService } from 'src/notification/notification.service';
-import { SaveTaskDto, TaskBoardQueryDto } from './dto/task.dto';
-import { canChangeStatus, canView, isHead } from './task.policy';
+import { CreateTaskAttachmentDto, SaveTaskDto, TaskBoardQueryDto } from './dto/task.dto';
+import { MAX_ATTACHMENTS_PER_TASK, parseAttachment } from './attachment-file';
+import { canAttach, canChangeStatus, canView, isHead } from './task.policy';
 import type { Actor } from './task.policy';
 
 const publicUser = (user?: Users) => (user ? { id: user.id, username: user.username } : null);
@@ -33,6 +35,8 @@ export class TaskService {
     @InjectRepository(Users)
     private readonly users: Repository<Users>,
     private readonly notifications: NotificationService,
+    @InjectRepository(TaskAttachment)
+    private readonly attachments: Repository<TaskAttachment>,
   ) {}
 
   async board(actor: Actor, query: TaskBoardQueryDto) {
@@ -75,9 +79,22 @@ export class TaskService {
       relations: ['user'],
       order: { created_at: 'ASC' },
     });
+    const attachments = await this.attachments.find({
+      where: { task_id: id, deleted_at: IsNull() },
+      relations: ['uploader'],
+      order: { created_at: 'ASC' },
+    });
 
     return {
       ...this.view(task),
+      attachments: attachments.map((a) => ({
+        id: a.id,
+        file_name: a.file_name,
+        mime_type: a.mime_type,
+        size: a.size,
+        created_at: a.created_at,
+        uploaded_by: publicUser(a.uploader),
+      })),
       comments: comments.map((c) => ({
         id: c.id,
         body: c.body,
@@ -172,6 +189,64 @@ export class TaskService {
     return { id: comment.id };
   }
 
+  async addAttachment(actor: Actor, id: string, { file_name, data }: CreateTaskAttachmentDto) {
+    const task = await this.findTask(id);
+    const department = await this.findDepartment(task.department_id);
+    if (!canAttach(task, department, actor)) {
+      throw new ForbiddenException('You cannot add files to this task');
+    }
+    const file = parseAttachment(file_name, data);
+
+    // Locking the task makes concurrent uploads count one after the other.
+    const attachment = await this.attachments.manager.transaction(async (manager) => {
+      await manager.findOne(Task, { where: { id }, lock: { mode: 'pessimistic_write' } });
+      const count = await manager.count(TaskAttachment, {
+        where: { task_id: id, deleted_at: IsNull() },
+      });
+      if (count >= MAX_ATTACHMENTS_PER_TASK) {
+        throw new BadRequestException(`A task can have at most ${MAX_ATTACHMENTS_PER_TASK} files`);
+      }
+      return manager.save(TaskAttachment, {
+        task_id: id,
+        uploaded_by: actor.userId,
+        file_name,
+        ...file,
+      });
+    });
+
+    const head = await this.effectiveHeadId(department);
+    if (actor.userId !== head) {
+      await this.notify(actor, [head], 'New attachment', `A file was added to "${task.title}".`);
+    }
+    return { id: attachment.id };
+  }
+
+  async getAttachment(actor: Actor, id: string, attachmentId: string) {
+    const task = await this.findTask(id);
+    if (!canView(task.department_id, actor)) throw new ForbiddenException('Access denied');
+
+    const { file_name, mime_type, data } = await this.findAttachment(id, attachmentId, {
+      id: true,
+      file_name: true,
+      mime_type: true,
+      data: true,
+    });
+    return { id: attachmentId, file_name, mime_type, data: `data:${mime_type};base64,${data}` };
+  }
+
+  async removeAttachment(actor: Actor, id: string, attachmentId: string) {
+    const task = await this.findTask(id);
+    if (!canView(task.department_id, actor)) throw new ForbiddenException('Access denied');
+
+    const attachment = await this.findAttachment(id, attachmentId);
+    const department = await this.findDepartment(task.department_id);
+    const ownFile = attachment.uploaded_by === actor.userId && canAttach(task, department, actor);
+    if (!isHead(department, actor) && !ownFile) {
+      throw new ForbiddenException('You cannot delete this file');
+    }
+    await this.attachments.update(attachment.id, { deleted_at: new Date() });
+  }
+
   private fields(data: SaveTaskDto) {
     return {
       title: data.title,
@@ -213,6 +288,19 @@ export class TaskService {
     });
     if (!task) throw new NotFoundException('Task not found');
     return task;
+  }
+
+  private async findAttachment(
+    taskId: string,
+    id: string,
+    select?: FindOptionsSelect<TaskAttachment>,
+  ): Promise<TaskAttachment> {
+    const attachment = await this.attachments.findOne({
+      where: { id, task_id: taskId, deleted_at: IsNull() },
+      ...(select ? { select } : {}),
+    });
+    if (!attachment) throw new NotFoundException('Attachment not found');
+    return attachment;
   }
 
   private async findDepartment(id: string): Promise<Department> {
