@@ -1,8 +1,8 @@
 import { NestFactory, Reflector } from '@nestjs/core';
 import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
-import * as express from 'express';
 import cookieParser from 'cookie-parser';
+import { useBodyParsers } from './common/body-parser';
 import { ResponseInterceptor } from './common/response.interceptor';
 
 function parseCorsOrigins(value?: string): string[] | string {
@@ -27,8 +27,7 @@ async function bootstrap() {
     origin: parseCorsOrigins(process.env.CORS_ORIGIN),
     credentials: true,
   });
-  app.use(express.json({ limit: '5mb' }));
-  app.use(express.urlencoded({ limit: '5mb', extended: true }));
+  useBodyParsers(app);
   app.setGlobalPrefix('api');
   app.useGlobalInterceptors(
     new ResponseInterceptor(),
