@@ -131,6 +131,28 @@ export class AttendanceService {
     return attendance;
   }
 
+  private async savePhotoToDisk(
+    user_id: string,
+    faceRecognition: string,
+  ): Promise<string> {
+    const base64Data = faceRecognition.replace(
+      /^data:image\/\w+;base64,/,
+      '',
+    );
+
+    const fileName = `attendance_${user_id}_${Date.now()}.png`;
+    const uploadDir = path.join(process.cwd(), 'assets', 'face_recognition');
+
+    if (!fs.existsSync(uploadDir)) {
+      fs.mkdirSync(uploadDir, { recursive: true });
+    }
+
+    const filePath = path.join(uploadDir, fileName);
+    fs.writeFileSync(filePath, base64Data, 'base64');
+
+    return fileName;
+  }
+
   async checkIn(user_id: string, data: Partial<Attendance>): Promise<Attendance> {
     const now = new Date();
 
@@ -175,22 +197,10 @@ export class AttendanceService {
       if (this.photoStorage === 'database') {
         data.face_recognition = this.normalizeInlinePhoto(data.face_recognition);
       } else {
-        const base64Data = (data.face_recognition as any as string).replace(
-          /^data:image\/\w+;base64,/,
-          '',
+        data.face_recognition = await this.savePhotoToDisk(
+          user_id,
+          data.face_recognition,
         );
-
-        const fileName = `attendance_${user_id}_${Date.now()}.png`;
-        const uploadDir = path.join(process.cwd(), 'assets', 'face_recognition');
-
-        if (!fs.existsSync(uploadDir)) {
-          fs.mkdirSync(uploadDir, { recursive: true });
-        }
-
-        const filePath = path.join(uploadDir, fileName);
-        fs.writeFileSync(filePath, base64Data, 'base64');
-
-        data.face_recognition = fileName;
       }
     }
 
@@ -211,7 +221,10 @@ export class AttendanceService {
     return saved;
   }
 
-  async checkOut(user_id: string): Promise<Attendance> {
+  async checkOut(
+    user_id: string,
+    data?: Partial<Attendance>,
+  ): Promise<Attendance> {
     const now = new Date();
 
     const attendance = await this.attendanceRepository
@@ -230,6 +243,21 @@ export class AttendanceService {
       throw new BadRequestException('User sudah check-out');
     }
 
+    // Allow the employee to submit the checkout location (and optionally a new
+    // photo) so the log keeps the position where they left.
+    if (data?.latitude != null && data?.longitude != null) {
+      attendance.latitude = Number(data.latitude);
+      attendance.longitude = Number(data.longitude);
+    }
+    if (typeof data?.location === 'string' && data.location.trim()) {
+      attendance.location = data.location.slice(0, 100);
+    }
+    if (typeof data?.face_recognition === 'string' && data.face_recognition) {
+      attendance.face_recognition =
+        this.photoStorage === 'database'
+          ? this.normalizeInlinePhoto(data.face_recognition)
+          : await this.savePhotoToDisk(user_id, data.face_recognition);
+    }
     attendance.log_out_time = now;
     attendance.updated_at = now;
 
