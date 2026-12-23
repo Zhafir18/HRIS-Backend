@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Users } from '../entity/users.entity';
 import { Attendance, AttendanceStatus } from '../entity/attendance.entity';
 import { LeaveRequest, LeaveStatus } from '../entity/leave-request.entity';
+import { wibDate, wibDayRange } from '../common/wib-time';
 
 @Injectable()
 export class DashboardService {
@@ -19,24 +20,22 @@ export class DashboardService {
   async getDashboardStats() {
     const totalEmployees = await this.usersRepository.count();
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
+    const today = wibDate(new Date());
+    const { start, end } = wibDayRange(today);
 
     const presentToday = await this.attendanceRepository
       .createQueryBuilder('attendance')
       .where('attendance.log_in_time BETWEEN :start AND :end', {
-        start: todayStart,
-        end: todayEnd,
+        start,
+        end,
       })
       .getCount();
 
     const lateArrival = await this.attendanceRepository
       .createQueryBuilder('attendance')
       .where('attendance.log_in_time BETWEEN :start AND :end', {
-        start: todayStart,
-        end: todayEnd,
+        start,
+        end,
       })
       .andWhere('attendance.status = :status', { status: AttendanceStatus.TELAT })
       .getCount();
@@ -46,8 +45,8 @@ export class DashboardService {
       onLeave = await this.leaveRequestRepository
         .createQueryBuilder('leave')
         .where('leave.status = :status', { status: LeaveStatus.APPROVED })
-        .andWhere('CAST(leave.start_date AS DATE) <= CURRENT_DATE')
-        .andWhere('CAST(leave.end_date AS DATE) >= CURRENT_DATE')
+        .andWhere('CAST(leave.start_date AS DATE) <= :today', { today })
+        .andWhere('CAST(leave.end_date AS DATE) >= :today', { today })
         .getCount();
     } catch (error) {
       console.warn('Could not query leave requests (table might not exist):', error.message);
