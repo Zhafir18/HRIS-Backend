@@ -1,59 +1,228 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { LeaveRequest, LeaveStatus } from 'src/entity/leave-request.entity';
+import { EntityManager, In, IsNull, LessThanOrEqual, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { LeaveRequest, LeaveStatus, LeaveType } from 'src/entity/leave-request.entity';
+import { Department } from 'src/entity/department.entity';
 import { Users } from 'src/entity/users.entity';
-import { CreateLeaveRequestDto, UpdateLeaveStatusDto } from './dto/leave.dto';
 import { PaginatedResult } from 'src/common/pagination.dto';
 import { NotificationService } from 'src/notification/notification.service';
+import { CreateLeaveRequestDto, LeaveListQueryDto, LeavePeriodDto, UpdateLeaveStatusDto } from './dto/leave.dto';
+import { balanceFor, DateRange, findShortage, workDays, yearOf } from './leave-balance';
+import { currentYear, LeaveBalanceService } from './leave-balance.service';
+
+export interface LeaveActor {
+  userId: string;
+  department_id?: string | null;
+  role?: { name: string } | null;
+}
+
+const plural = (days: number) => `${days} working day${days === 1 ? '' : 's'}`;
 
 @Injectable()
 export class LeaveService {
+  private readonly logger = new Logger(LeaveService.name);
+
   constructor(
     @InjectRepository(LeaveRequest)
-    private readonly leaveRepository: Repository<LeaveRequest>,
+    private readonly leaves: Repository<LeaveRequest>,
     @InjectRepository(Users)
-    private readonly usersRepository: Repository<Users>,
-    private readonly notificationService: NotificationService,
+    private readonly users: Repository<Users>,
+    @InjectRepository(Department)
+    private readonly departments: Repository<Department>,
+    private readonly notifications: NotificationService,
+    private readonly balances: LeaveBalanceService,
   ) {}
 
-  async create(user_id: string, data: CreateLeaveRequestDto): Promise<LeaveRequest> {
-    const user = await this.usersRepository.findOne({ where: { id: user_id } });
-    const leave = this.leaveRepository.create({
-      ...data,
-      user_id,
-      status: LeaveStatus.PENDING,
+  async create(userId: string, data: CreateLeaveRequestDto): Promise<LeaveRequest> {
+    const saved = await this.leaves.manager.transaction(async (manager) => {
+      const user = await this.lockUser(manager, userId);
+      await this.check(manager, user, data);
+      return manager.save(
+        manager.create(LeaveRequest, {
+          start_date: data.start_date,
+          end_date: data.end_date,
+          type: data.type,
+          reason: data.reason,
+          user_id: userId,
+          status: LeaveStatus.PENDING,
+        }),
+      );
     });
-    const savedLeave = await this.leaveRepository.save(leave);
 
-    // Notify Admins
-    const admins = await this.usersRepository.find({
-      where: { role: { name: 'Admin' } },
-      relations: ['role'],
+    const user = await this.users.findOne({ where: { id: userId } });
+    await this.notify(
+      await this.approverIds(user),
+      'New Leave Request',
+      `${user?.username || 'An employee'} has requested leave from ${data.start_date} to ${data.end_date}.`,
+    );
+    return saved;
+  }
+
+  /** What a request would cost, and why it would be refused. Saves nothing. */
+  async preview(userId: string, data: LeavePeriodDto) {
+    const user = await this.users.findOneOrFail({ where: { id: userId } });
+    const input = (await this.balances.load([user])).get(userId)!;
+    let problem: string | null = null;
+    try {
+      await this.check(this.leaves.manager, user, data);
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      problem = error.message;
+    }
+
+    const endYear = yearOf(data.end_date);
+    const usesQuota = data.type === LeaveType.ANNUAL && endYear >= input.firstYear;
+    // The check above explains a range that is too long to calculate.
+    const isCountable = endYear <= currentYear() + 1;
+    const leaves = [...input.leaves, { ...data, approved: false }];
+    return {
+      work_days: isCountable ? workDays(data, input.holidays).length : 0,
+      remaining_after:
+        usesQuota && isCountable ? balanceFor({ ...input, leaves }, endYear).remaining : null,
+      problem,
+    };
+  }
+
+  findMyLeaves(userId: string, query: LeaveListQueryDto) {
+    return this.list({ user_id: userId }, query);
+  }
+
+  findAll(query: LeaveListQueryDto) {
+    return this.list({}, query);
+  }
+
+  async findTeam(actor: LeaveActor, query: LeaveListQueryDto) {
+    const department = await this.requireHead(actor);
+    return this.list({ user: this.membersOf(department, actor) }, query);
+  }
+
+  async teamBalances(actor: LeaveActor) {
+    const department = await this.requireHead(actor);
+    const members = await this.users.find({
+      where: this.membersOf(department, actor),
+      order: { username: 'ASC', id: 'ASC' },
+    });
+    return this.balances.withBalances(members);
+  }
+
+  async updateStatus(actor: LeaveActor, id: string, data: UpdateLeaveStatusDto): Promise<LeaveRequest> {
+    const isAdmin = actor.role?.name === 'Admin';
+    const { saved, changed } = await this.leaves.manager.transaction(async (manager) => {
+      const found = await manager.findOne(LeaveRequest, { where: { id } });
+      if (!found) throw new NotFoundException('Leave request not found');
+
+      // Same lock as a new request, so decisions and requests run one by one.
+      const user = await this.lockUser(manager, found.user_id);
+      const leave = await manager.findOne(LeaveRequest, { where: { id } });
+      if (!leave) throw new NotFoundException('Leave request not found');
+
+      if (!isAdmin) {
+        await this.requireHeadOf(manager, user, actor);
+        if (leave.status !== LeaveStatus.PENDING) {
+          throw new ConflictException('This request has already been decided');
+        }
+      }
+
+      const previous = leave.status;
+      if (previous === LeaveStatus.REJECTED && data.status === LeaveStatus.APPROVED) {
+        // A rejected request no longer holds its days, so they must still be free.
+        await this.check(manager, user, leave);
+      }
+      leave.status = data.status;
+      if (data.admin_notes) leave.admin_notes = data.admin_notes;
+      return { saved: await manager.save(leave), changed: previous !== data.status };
     });
 
-    for (const admin of admins) {
-      await this.notificationService.create(
-        admin.id,
-        'New Leave Request',
-        `${user?.username || 'An employee'} has requested leave from ${data.start_date} to ${data.end_date}.`,
+    if (changed) {
+      const decision = data.status.toLowerCase();
+      await this.notify(
+        [saved.user_id],
+        `Leave Request ${data.status.charAt(0)}${decision.slice(1)}`,
+        `Your leave request from ${saved.start_date} to ${saved.end_date} has been ${decision}.${data.admin_notes ? ` Notes: ${data.admin_notes}` : ''}`,
+      );
+    }
+    return saved;
+  }
+
+  async remove(id: string, userId: string): Promise<void> {
+    const { affected } = await this.leaves.delete({ id, user_id: userId, status: LeaveStatus.PENDING });
+    if (affected) return;
+    if (await this.leaves.findOne({ where: { id, user_id: userId } })) {
+      throw new BadRequestException('Only pending leave requests can be deleted');
+    }
+    throw new NotFoundException('Leave request not found or unauthorized');
+  }
+
+  private async check(
+    manager: EntityManager,
+    user: Users,
+    { start_date, end_date, type }: DateRange & { type: LeaveType },
+  ): Promise<void> {
+    if (end_date < start_date) {
+      throw new BadRequestException('The end date must be on or after the start date');
+    }
+    const lastYear = currentYear() + 1;
+    if (yearOf(end_date) > lastYear) {
+      throw new BadRequestException(`Leave can be requested up to 31 December ${lastYear}`);
+    }
+    const isTooLong = Date.parse(end_date) - Date.parse(start_date) > 366 * 24 * 60 * 60 * 1000;
+    if (isTooLong) throw new BadRequestException('A request can cover at most one year');
+
+    const input = (await this.balances.load([user], manager)).get(user.id)!;
+    if (workDays({ start_date, end_date }, input.holidays).length === 0) {
+      throw new BadRequestException('These dates have no working days');
+    }
+
+    const overlap = await manager.findOne(LeaveRequest, {
+      where: {
+        user_id: user.id,
+        status: In([LeaveStatus.PENDING, LeaveStatus.APPROVED]),
+        start_date: LessThanOrEqual(end_date),
+        end_date: MoreThanOrEqual(start_date),
+      },
+    });
+    if (overlap) {
+      throw new BadRequestException(
+        `This overlaps another leave request (${overlap.start_date} to ${overlap.end_date})`,
       );
     }
 
-    return savedLeave;
+    if (type !== LeaveType.ANNUAL) return;
+    const shortage = findShortage(input, { start_date, end_date });
+    if (shortage) {
+      throw new BadRequestException(
+        `Not enough annual leave: ${plural(-shortage.remaining)} over your ${shortage.year} balance`,
+      );
+    }
   }
 
-  async findMyLeaves(user_id: string, page: number = 1, limit: number = 10): Promise<PaginatedResult<LeaveRequest>> {
-    const skip = (page - 1) * limit;
-    const [data, total] = await this.leaveRepository.findAndCount({
-      where: { user_id },
-      order: { created_at: 'DESC' },
-      skip,
+  private async lockUser(manager: EntityManager, id: string): Promise<Users> {
+    const user = await manager.findOne(Users, { where: { id }, lock: { mode: 'pessimistic_write' } });
+    if (!user) throw new NotFoundException('Employee not found');
+    return user;
+  }
+
+  private async list(
+    where: { user_id?: string; user?: object },
+    { page, limit, status }: LeaveListQueryDto,
+  ): Promise<PaginatedResult<LeaveRequest & { work_days: number }>> {
+    const [rows, total] = await this.leaves.findAndCount({
+      where: { ...where, ...(status ? { status } : {}) },
+      relations: ['user'],
+      order: { created_at: 'DESC', id: 'ASC' },
+      skip: (page - 1) * limit,
       take: limit,
     });
-
+    const holidays = await this.balances.holidayDates();
     return {
-      data,
+      data: rows.map((leave) => Object.assign(leave, { work_days: workDays(leave, holidays).length })),
       total,
       page,
       limit,
@@ -61,59 +230,51 @@ export class LeaveService {
     };
   }
 
-  async findAll(page: number = 1, limit: number = 10, status?: LeaveStatus): Promise<PaginatedResult<LeaveRequest>> {
-    const skip = (page - 1) * limit;
-    const qb = this.leaveRepository
-      .createQueryBuilder('leave')
-      .leftJoinAndSelect('leave.user', 'user')
-      .orderBy('leave.created_at', 'DESC');
-
-    if (status) {
-      qb.where('leave.status = :status', { status });
-    }
-
-    const [data, total] = await qb.skip(skip).take(limit).getManyAndCount();
-
-    return {
-      data,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
+  private membersOf(department: Department, actor: LeaveActor) {
+    return { department_id: department.id, id: Not(actor.userId), deleted_at: IsNull() };
   }
 
-  async updateStatus(id: string, data: UpdateLeaveStatusDto): Promise<LeaveRequest> {
-    const leave = await this.leaveRepository.findOne({ where: { id } });
-    if (!leave) {
-      throw new NotFoundException('Leave request not found');
-    }
-
-    const oldStatus = leave.status;
-    leave.status = data.status;
-    if (data.admin_notes) {
-      leave.admin_notes = data.admin_notes;
-    }
-
-    const savedLeave = await this.leaveRepository.save(leave);
-
-    if (oldStatus !== data.status && (data.status === LeaveStatus.APPROVED || data.status === LeaveStatus.REJECTED)) {
-      const title = `Leave Request ${data.status.charAt(0) + data.status.slice(1).toLowerCase()}`;
-      const message = `Your leave request from ${leave.start_date} to ${leave.end_date} has been ${data.status.toLowerCase()}.${data.admin_notes ? ` Notes: ${data.admin_notes}` : ''}`;
-      await this.notificationService.create(leave.user_id, title, message);
-    }
-
-    return savedLeave;
+  private async requireHead(actor: LeaveActor): Promise<Department> {
+    const department = actor.department_id
+      ? await this.departments.findOne({ where: { id: actor.department_id, head_id: actor.userId } })
+      : null;
+    if (!department) throw new ForbiddenException('Only a department head can do this');
+    return department;
   }
 
-  async remove(id: string, user_id: string): Promise<void> {
-    const leave = await this.leaveRepository.findOne({ where: { id, user_id } });
-    if (!leave) {
-      throw new NotFoundException('Leave request not found or unauthorized');
+  private async requireHeadOf(manager: EntityManager, user: Users, actor: LeaveActor): Promise<void> {
+    const isOwn = user.id === actor.userId;
+    const sameDepartment = !!user.department_id && user.department_id === actor.department_id;
+    const department =
+      !isOwn && sameDepartment && !user.deleted_at
+        ? await manager.findOne(Department, { where: { id: user.department_id, head_id: actor.userId } })
+        : null;
+    if (!department) throw new ForbiddenException('You cannot decide this request');
+  }
+
+  /** The active head of the employee's department, or every active Admin. */
+  private async approverIds(user: Users | null): Promise<string[]> {
+    if (user?.department_id) {
+      const department = await this.departments.findOne({ where: { id: user.department_id } });
+      if (department?.head_id && department.head_id !== user.id) {
+        const head = await this.users.findOne({
+          where: { id: department.head_id, department_id: department.id, deleted_at: IsNull() },
+        });
+        if (head) return [head.id];
+      }
     }
-    if (leave.status !== LeaveStatus.PENDING) {
-      throw new Error('Only pending leave requests can be deleted');
+    const admins = await this.users.find({ where: { role: { name: 'Admin' }, deleted_at: IsNull() } });
+    return admins.map(({ id }) => id);
+  }
+
+  // The request is already saved, so a failed notification must not fail it.
+  private async notify(userIds: string[], title: string, message: string): Promise<void> {
+    for (const id of userIds) {
+      try {
+        await this.notifications.create(id, title, message);
+      } catch (error) {
+        this.logger.warn(`Could not notify ${id}: ${error instanceof Error ? error.message : error}`);
+      }
     }
-    await this.leaveRepository.remove(leave);
   }
 }

@@ -51,6 +51,15 @@ export class UsersService {
     return user;
   }
 
+  /** The signed-in user, with whether they lead their department. */
+  async findMe(id: string) {
+    const user = await this.findOne(id);
+    const isHead = await this.usersRepository.exists({
+      where: { id, department: { head_id: id } },
+    });
+    return { ...user, is_head: isHead };
+  }
+
   async create(user: Partial<Users>): Promise<Users> {
     if (user.password) {
       user.password = await bcrypt.hash(user.password, 10);

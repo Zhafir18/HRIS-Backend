@@ -46,9 +46,9 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
-  findMe(@Req() req: Request): Promise<Users> {
+  findMe(@Req() req: Request) {
     const userId = (req as any).user.userId;
-    return this.usersService.findOne(userId);
+    return this.usersService.findMe(userId);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

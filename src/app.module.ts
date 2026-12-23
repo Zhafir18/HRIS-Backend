@@ -22,6 +22,8 @@ import { join } from 'path';
 import { LeaveModule } from './leave/leave.module';
 import { LeaveRequest } from './entity/leave-request.entity';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { LeaveAllowance } from './entity/leave-allowance.entity';
+import { Holiday } from './entity/holiday.entity';
 import { Notification } from './entity/notification.entity';
 import { NotificationModule } from './notification/notification.module';
 import { Salary } from './entity/salary.entity';
@@ -49,7 +51,7 @@ const isEnvTrue = (value?: string): boolean =>
         username: configService.get<string>('DB_USERNAME'),
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_DATABASE'),
-        entities: [Users, Roles, Attendance, Department, Office, LeaveRequest, Notification, Salary, Task, TaskComment, TaskAttachment],
+        entities: [Users, Roles, Attendance, Department, Office, LeaveRequest, Notification, Salary, Task, TaskComment, TaskAttachment, LeaveAllowance, Holiday],
         synchronize: isEnvTrue(configService.get<string>('DB_SYNCHRONIZE')),
         // Neon (dan sebagian besar Postgres terkelola) mewajibkan SSL.
         // rejectUnauthorized: false dipakai khusus untuk lingkungan demo karena
