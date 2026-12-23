@@ -33,7 +33,11 @@ import { TaskModule } from './task/task.module';
 import { AttendanceCorrection } from './entity/attendance-correction.entity';
 import { OvertimeRequest } from './entity/overtime-request.entity';
 import { PayrollSetting } from './entity/payroll-setting.entity';
+import { Announcement } from './entity/announcement.entity';
+import { EmployeeProfile } from './entity/employee-profile.entity';
 import { WorkSchedule } from './entity/work-schedule.entity';
+import { AnnouncementModule } from './announcement/announcement.module';
+import { ProfileModule } from './profile/profile.module';
 import { CorrectionModule } from './correction/correction.module';
 import { OvertimeModule } from './overtime/overtime.module';
 import { WorkScheduleModule } from './work-schedule/work-schedule.module';
@@ -58,7 +62,7 @@ const isEnvTrue = (value?: string): boolean =>
         username: configService.get<string>('DB_USERNAME'),
         password: configService.get<string>('DB_PASSWORD'),
         database: configService.get<string>('DB_DATABASE'),
-        entities: [Users, Roles, Attendance, Department, Office, LeaveRequest, Notification, Salary, Task, TaskComment, TaskAttachment, LeaveAllowance, Holiday, WorkSchedule, AttendanceCorrection, OvertimeRequest, PayrollSetting],
+        entities: [Users, Roles, Attendance, Department, Office, LeaveRequest, Notification, Salary, Task, TaskComment, TaskAttachment, LeaveAllowance, Holiday, WorkSchedule, AttendanceCorrection, OvertimeRequest, PayrollSetting, Announcement, EmployeeProfile],
         synchronize: isEnvTrue(configService.get<string>('DB_SYNCHRONIZE')),
         // Neon (dan sebagian besar Postgres terkelola) mewajibkan SSL.
         // rejectUnauthorized: false dipakai khusus untuk lingkungan demo karena
@@ -88,6 +92,8 @@ const isEnvTrue = (value?: string): boolean =>
     WorkScheduleModule,
     CorrectionModule,
     OvertimeModule,
+    AnnouncementModule,
+    ProfileModule,
   ],
   controllers: [AppController],
   providers: [AppService],

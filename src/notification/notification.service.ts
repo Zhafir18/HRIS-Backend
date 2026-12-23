@@ -27,6 +27,21 @@ export class NotificationService {
     return savedNotification;
   }
 
+  /** The same message for many people. */
+  async createMany(userIds: string[], title: string, message: string): Promise<void> {
+    // In parts, because Postgres limits the number of values in one statement.
+    for (let i = 0; i < userIds.length; i += 1000) {
+      const notifications = userIds
+        .slice(i, i + 1000)
+        .map((user_id) => this.notificationRepository.create({ user_id, title, message, is_read: false }));
+      // Also fills in the generated ids and dates, which the clients need.
+      await this.notificationRepository.insert(notifications);
+      for (const notification of notifications) {
+        this.notificationGateway.sendToUser(notification.user_id, notification);
+      }
+    }
+  }
+
   async findMyNotifications(user_id: string): Promise<Notification[]> {
     return this.notificationRepository.find({
       where: { user_id },

@@ -8,13 +8,16 @@ import { Users } from 'src/entity/users.entity';
 import { NotificationModule } from 'src/notification/notification.module';
 import { TaskController } from './task.controller';
 import { TaskService } from './task.service';
+import { TaskReminderService } from './task-reminder.service';
+import { ApprovalModule } from 'src/approval/approval.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Task, TaskComment, TaskAttachment, Department, Users]),
     NotificationModule,
+    ApprovalModule,
   ],
   controllers: [TaskController],
-  providers: [TaskService],
+  providers: [TaskService, TaskReminderService],
 })
 export class TaskModule {}
