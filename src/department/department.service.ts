@@ -1,14 +1,29 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Department } from 'src/entity/department.entity';
+import { Users } from 'src/entity/users.entity';
+import { Task } from 'src/entity/task.entity';
 
 @Injectable()
 export class DepartmentService {
   constructor(
     @InjectRepository(Department)
     private readonly departmentRepository: Repository<Department>,
+    @InjectRepository(Users)
+    private readonly usersRepository: Repository<Users>,
+    @InjectRepository(Task)
+    private readonly taskRepository: Repository<Task>,
   ) {}
+
+  async findMembers(id: string): Promise<{ id: string; username: string }[]> {
+    await this.findOne(id);
+    const users = await this.usersRepository.find({
+      where: { department_id: id, deleted_at: IsNull() },
+      order: { username: 'ASC' },
+    });
+    return users.map(({ id, username }) => ({ id, username }));
+  }
 
   async findAll(): Promise<Department[]> {
     return this.departmentRepository.find();
@@ -29,6 +44,12 @@ export class DepartmentService {
 
   async update(id: string, data: Partial<Department>): Promise<Department> {
     const department = await this.findOne(id);
+    if (data.head_id) {
+      const member = await this.usersRepository.findOne({
+        where: { id: data.head_id, department_id: id, deleted_at: IsNull() },
+      });
+      if (!member) throw new BadRequestException('Head must be a member of this department');
+    }
     Object.assign(department, data);
     department.updated_at = new Date();
     return this.departmentRepository.save(department);
@@ -36,6 +57,10 @@ export class DepartmentService {
 
   async remove(id: string): Promise<void> {
     const department = await this.findOne(id);
+    // Soft-deleted tasks count too: their rows still reference the department.
+    if (await this.taskRepository.count({ where: { department_id: id } })) {
+      throw new ConflictException('This department still has tasks and cannot be deleted');
+    }
     await this.departmentRepository.remove(department);
   }
 }

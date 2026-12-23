@@ -7,6 +7,7 @@ import {
   Put,
   Delete,
   UseGuards,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { DepartmentService } from './department.service';
 import { Department } from 'src/entity/department.entity';
@@ -32,6 +33,13 @@ export class DepartmentController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RolesDecorator('Admin')
+  @Get(':id/members')
+  findMembers(@Param('id', ParseUUIDPipe) id: string) {
+    return this.departmentService.findMembers(id);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RolesDecorator('Admin')
   @Post()
   create(@Body() data: CreateDepartmentDto): Promise<Department> {
     return this.departmentService.create(data);
@@ -41,7 +49,7 @@ export class DepartmentController {
   @RolesDecorator('Admin')
   @Put(':id')
   update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() data: UpdateDepartmentDto,
   ): Promise<Department> {
     return this.departmentService.update(id, data);
@@ -50,7 +58,7 @@ export class DepartmentController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RolesDecorator('Admin')
   @Delete(':id')
-  remove(@Param('id') id: string): Promise<void> {
+  remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
     return this.departmentService.remove(id);
   }
 }
