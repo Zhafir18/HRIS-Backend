@@ -35,23 +35,29 @@ export class AttendanceRecapService {
     return buildWorkbook((await this.load(actor, query)).employees);
   }
 
-  /** One month of one employee, for a payslip. Null when the employee does not exist. */
-  async ofEmployee(id: string, month: string) {
-    const users = await this.manager.find(Users, { where: { id } });
-    if (users.length === 0) return null;
-
+  /** One month of the given employees by id, for payslips. Unknown ids are left out. */
+  async ofEmployees(ids: string[], month: string) {
+    const users = await this.manager.find(Users, { where: { id: In(ids) } });
     const { employees, periods, holidays, today } = await this.recapOf(users, month);
     const dates = monthDates(month);
     const [first, last] = [dates[0], dates[dates.length - 1]];
-    const period = periods.get(id)!;
     const workingDays = workDays({ start_date: first, end_date: last }, holidays);
+    const summaries = new Map(employees.map(({ user, summary }) => [user.id, summary]));
     return {
-      // Someone who did not work here that month is left out of the recap.
-      summary: employees[0]?.summary ?? summarize([], { month, today, overtime: [], ...period }),
-      work_days_in_month: workingDays.length,
-      not_employed: workingDays.filter((date) => !isEmployedOn(date, period)).length,
       has_holidays: holidays.size > 0,
       month_finished: today > last,
+      employees: new Map(
+        [...periods].map(([id, period]) => [
+          id,
+          {
+            // Someone who did not work here that month is left out of the recap.
+            summary: summaries.get(id) ?? summarize([], { month, today, overtime: [], ...period }),
+            work_days_in_month: workingDays.length,
+            first_day: period.from,
+            not_employed: workingDays.filter((date) => !isEmployedOn(date, period)).length,
+          },
+        ]),
+      ),
     };
   }
 

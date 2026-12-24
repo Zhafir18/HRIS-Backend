@@ -8,6 +8,18 @@ export enum ContractType {
   INTERN = 'INTERN',
 }
 
+/** Married (K) or not (TK), with the number of dependants. */
+export enum TaxStatus {
+  TK0 = 'TK/0',
+  TK1 = 'TK/1',
+  TK2 = 'TK/2',
+  TK3 = 'TK/3',
+  K0 = 'K/0',
+  K1 = 'K/1',
+  K2 = 'K/2',
+  K3 = 'K/3',
+}
+
 /**
  * Private: only for an Admin and the person themself. Users has no relation to this
  * on purpose, so it cannot come along with a `user` in another answer.
@@ -47,4 +59,17 @@ export class EmployeeProfile {
 
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: decimalAsNumber })
   base_salary: number | null;
+
+  @Column({ type: 'varchar', length: 4, nullable: true })
+  tax_status: TaxStatus | null;
+
+  @Column({ type: 'boolean', default: true })
+  bpjs_health: boolean;
+
+  /** JHT, JKK and JKM. */
+  @Column({ type: 'boolean', default: true })
+  bpjs_employment: boolean;
+
+  @Column({ type: 'boolean', default: true })
+  bpjs_pension: boolean;
 }
