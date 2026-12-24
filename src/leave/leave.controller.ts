@@ -4,6 +4,8 @@ import { RolesDecorator } from 'src/auth/roles.decorator';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { CreateLeaveRequestDto, LeaveListQueryDto, LeavePeriodDto, UpdateLeaveStatusDto } from './dto/leave.dto';
 import { LeaveBalanceService } from './leave-balance.service';
+import { RecapQueryDto } from 'src/attendance/dto/recap-query.dto';
+import { LeaveCalendarService } from './leave-calendar.service';
 import { LeaveService } from './leave.service';
 
 @Controller('leave-requests')
@@ -12,6 +14,7 @@ export class LeaveController {
   constructor(
     private readonly leaveService: LeaveService,
     private readonly balanceService: LeaveBalanceService,
+    private readonly calendarService: LeaveCalendarService,
   ) {}
 
   @Post()
@@ -32,6 +35,12 @@ export class LeaveController {
   @Get('preview')
   preview(@Req() req, @Query() query: LeavePeriodDto) {
     return this.leaveService.preview(req.user.userId, query);
+  }
+
+  // Admins and department heads; the service checks which employees.
+  @Get('calendar')
+  calendar(@Req() req, @Query() query: RecapQueryDto) {
+    return this.calendarService.month(req.user, query);
   }
 
   @Get('team')

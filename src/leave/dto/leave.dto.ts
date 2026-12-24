@@ -1,4 +1,3 @@
-import { Type } from 'class-transformer';
 import {
   IsDateString,
   IsEnum,
@@ -12,6 +11,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { PageQueryDto } from 'src/common/pagination.dto';
 import { LeaveType, LeaveStatus } from 'src/entity/leave-request.entity';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,21 +42,6 @@ export class UpdateLeaveStatusDto {
   @IsString()
   @IsOptional()
   admin_notes?: string;
-}
-
-class PageQueryDto {
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @IsOptional()
-  page: number = 1;
-
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
-  @IsOptional()
-  limit: number = 10;
 }
 
 export class LeaveListQueryDto extends PageQueryDto {

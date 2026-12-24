@@ -1,10 +1,12 @@
 import { IsString, IsEmail, IsOptional, IsUUID, MinLength } from 'class-validator';
+import { Trim } from 'src/common/trim.decorator';
 
 // Body registrasi publik. Role dan departemen sengaja tidak ada di sini.
 export class RegisterDto {
   @IsString()
   username: string;
 
+  @Trim()
   @IsEmail()
   email: string;
 
@@ -29,6 +31,7 @@ export class UpdateUserDto {
   @IsOptional()
   username?: string;
 
+  @Trim()
   @IsEmail()
   @IsOptional()
   email?: string;

@@ -14,6 +14,7 @@ import { Users } from 'src/entity/users.entity';
 import { PaginatedResult } from 'src/common/pagination.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { CreateLeaveRequestDto, LeaveListQueryDto, LeavePeriodDto, UpdateLeaveStatusDto } from './dto/leave.dto';
+import { alsoOff } from './also-off';
 import { balanceFor, DateRange, findShortage, workDays, yearOf } from './leave-balance';
 import { currentYear, LeaveBalanceService } from './leave-balance.service';
 
@@ -94,13 +95,13 @@ export class LeaveService {
     return this.list({ user_id: userId }, query);
   }
 
-  findAll(query: LeaveListQueryDto) {
-    return this.list({}, query);
+  async findAll(query: LeaveListQueryDto) {
+    return this.withAlsoOff(await this.list({}, query));
   }
 
   async findTeam(actor: LeaveActor, query: LeaveListQueryDto) {
     const department = await this.requireHead(actor);
-    return this.list({ user: this.membersOf(department, actor) }, query);
+    return this.withAlsoOff(await this.list({ user: this.membersOf(department, actor) }, query));
   }
 
   async teamBalances(actor: LeaveActor) {
@@ -234,6 +235,26 @@ export class LeaveService {
       page,
       limit,
       totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  /** Adds who else of the department is off, in one query for the whole page. */
+  private async withAlsoOff<T extends LeaveRequest>(page: PaginatedResult<T>) {
+    const requests = page.data.filter(({ user }) => user.department_id);
+    const approved = requests.length
+      ? await this.leaves.find({
+          where: requests.map(({ start_date, end_date, user }) => ({
+            status: LeaveStatus.APPROVED,
+            start_date: LessThanOrEqual(end_date),
+            end_date: MoreThanOrEqual(start_date),
+            user: { id: Not(user.id), department_id: user.department_id, deleted_at: IsNull() },
+          })),
+          relations: ['user'],
+        })
+      : [];
+    return {
+      ...page,
+      data: page.data.map((leave) => Object.assign(leave, { also_off: alsoOff(leave, approved) })),
     };
   }
 

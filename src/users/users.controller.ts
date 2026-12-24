@@ -4,6 +4,7 @@ import {
   Post,
   Body,
   Param,
+  ParseUUIDPipe,
   Put,
   Delete,
   Query,
@@ -53,8 +54,15 @@ export class UsersController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RolesDecorator('Admin')
+  @Get('options')
+  findOptions() {
+    return this.usersService.findOptions();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RolesDecorator('Admin')
   @Get(':id')
-  findOne(@Param('id') id: string): Promise<Users> {
+  findOne(@Param('id', ParseUUIDPipe) id: string): Promise<Users> {
     return this.usersService.findOne(id);
   }
 
@@ -69,7 +77,7 @@ export class UsersController {
   @RolesDecorator('Admin')
   @Put(':id')
   update(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() user: UpdateUserDto,
   ): Promise<Users> {
     return this.usersService.update(id, user);
@@ -78,7 +86,7 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RolesDecorator('Admin')
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.usersService.remove(id);
   }
 }

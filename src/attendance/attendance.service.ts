@@ -5,11 +5,16 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { Attendance, AttendanceStatus, WorkMode } from 'src/entity/attendance.entity';
+import { Users } from 'src/entity/users.entity';
 import { Office } from 'src/entity/office.entity';
+import { containsPattern } from 'src/common/like';
 import { PaginatedResult } from 'src/common/pagination.dto';
-import { wibDate, wibDayOf, wibDayRange, wibHour, wibRange } from 'src/common/wib-time';
+import { wibDate, wibDayOf, wibDayRange, wibRange } from 'src/common/wib-time';
+import { isLate } from 'src/work-schedule/schedule';
+import { WorkScheduleService } from 'src/work-schedule/work-schedule.service';
+import { CheckOutDto } from './dto/check-out.dto';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -31,6 +36,7 @@ export class AttendanceService {
     @InjectRepository(Office)
     private readonly officeRepository: Repository<Office>,
     private readonly configService: ConfigService,
+    private readonly schedules: WorkScheduleService,
   ) {
     const rawStorage = (this.configService.get<string>('PHOTO_STORAGE') || 'disk')
       .trim()
@@ -54,6 +60,16 @@ export class AttendanceService {
       return value;
     }
     return `${PHOTO_ASSET_PREFIX}${value}`;
+  }
+
+  private withPublicPhotos(attendance: Attendance): Attendance {
+    if (attendance.face_recognition) {
+      attendance.face_recognition = this.toPublicPhoto(attendance.face_recognition);
+    }
+    if (attendance.check_out_photo) {
+      attendance.check_out_photo = this.toPublicPhoto(attendance.check_out_photo);
+    }
+    return attendance;
   }
 
   /**
@@ -127,10 +143,7 @@ export class AttendanceService {
       throw new NotFoundException(`Attendance with id ${id} not found`);
     }
 
-    if (attendance && attendance.face_recognition) {
-      attendance.face_recognition = this.toPublicPhoto(attendance.face_recognition);
-    }
-    return attendance;
+    return this.withPublicPhotos(attendance);
   }
 
   private async savePhotoToDisk(
@@ -155,29 +168,28 @@ export class AttendanceService {
     return fileName;
   }
 
-  async checkIn(user_id: string, data: Partial<Attendance>): Promise<Attendance> {
-    const now = new Date();
-
-    const existing = await this.attendanceRepository
+  /** The record of someone's WIB day. */
+  private findOfDay(records: Repository<Attendance>, user_id: string, instant: Date): Promise<Attendance | null> {
+    return records
       .createQueryBuilder('attendance')
       .where('attendance.user_id = :user_id', { user_id })
       .andWhere(
         'attendance.log_in_time BETWEEN :start AND :end',
-        wibDayRange(wibDate(now)),
+        wibDayRange(wibDate(instant)),
       )
       .getOne();
+  }
 
-    if (existing) {
-      throw new BadRequestException('User sudah check-in hari ini');
-    }
+  async checkIn(user_id: string, data: Partial<Attendance>): Promise<Attendance> {
+    const now = new Date();
 
-    const batasJamMasuk = 8;
-    const jamMasuk = wibHour(now);
-
-    const status =
-      jamMasuk >= batasJamMasuk
-        ? AttendanceStatus.TELAT
-        : AttendanceStatus.TIDAK_TELAT;
+    const requireNoCheckIn = async (records: Repository<Attendance>) => {
+      if (await this.findOfDay(records, user_id, now)) {
+        throw new BadRequestException('User sudah check-in hari ini');
+      }
+    };
+    // Checked again under the lock below; this one avoids storing a photo for nothing.
+    await requireNoCheckIn(this.attendanceRepository);
 
     let work_mode = WorkMode.WFH;
     if (data.latitude && data.longitude) {
@@ -211,33 +223,29 @@ export class AttendanceService {
       ...data,
       user_id,
       log_in_time: now,
-      status,
       work_mode,
       created_at: now,
       updated_at: now,
     });
 
-    const saved = await this.attendanceRepository.save(newData);
-    if (saved.face_recognition) {
-      saved.face_recognition = this.toPublicPhoto(saved.face_recognition);
-    }
-    return saved;
+    const saved = await this.attendanceRepository.manager.transaction(async (manager) => {
+      // Locking the employee makes simultaneous check-ins wait, so only the first is saved.
+      await manager.findOne(Users, { where: { id: user_id }, lock: { mode: 'pessimistic_write' } });
+      await requireNoCheckIn(manager.getRepository(Attendance));
+      const schedule = await this.schedules.forDateLocked(wibDate(now), manager);
+      newData.status = isLate(now, schedule) ? AttendanceStatus.TELAT : AttendanceStatus.TIDAK_TELAT;
+      return manager.save(newData);
+    });
+    return this.withPublicPhotos(saved);
   }
 
   async checkOut(
     user_id: string,
-    data?: Partial<Attendance>,
+    data?: CheckOutDto,
   ): Promise<Attendance> {
     const now = new Date();
 
-    const attendance = await this.attendanceRepository
-      .createQueryBuilder('attendance')
-      .where('attendance.user_id = :user_id', { user_id })
-      .andWhere(
-        'attendance.log_in_time BETWEEN :start AND :end',
-        wibDayRange(wibDate(now)),
-      )
-      .getOne();
+    const attendance = await this.findOfDay(this.attendanceRepository, user_id, now);
 
     if (!attendance) {
       throw new NotFoundException('User belum check-in hari ini');
@@ -247,26 +255,28 @@ export class AttendanceService {
       throw new BadRequestException('User sudah check-out');
     }
 
-    // Allow the employee to submit the checkout location (and optionally a new
-    // photo) so the log keeps the position where they left.
+    // Kept apart from the check-in place and photo, which stay as they were.
+    const changes: Partial<Attendance> = { log_out_time: now, updated_at: now };
     if (data?.latitude != null && data?.longitude != null) {
-      attendance.latitude = Number(data.latitude);
-      attendance.longitude = Number(data.longitude);
+      changes.check_out_latitude = Number(data.latitude);
+      changes.check_out_longitude = Number(data.longitude);
     }
     if (typeof data?.location === 'string' && data.location.trim()) {
-      attendance.location = data.location.slice(0, 100);
+      changes.check_out_location = data.location.slice(0, 100);
     }
     if (typeof data?.face_recognition === 'string' && data.face_recognition) {
-      attendance.face_recognition =
+      changes.check_out_photo =
         this.photoStorage === 'database'
           ? this.normalizeInlinePhoto(data.face_recognition)
           : await this.savePhotoToDisk(user_id, data.face_recognition);
     }
-    attendance.log_out_time = now;
-    attendance.updated_at = now;
 
-    const saved = await this.attendanceRepository.save(attendance);
-    return saved;
+    // Only these columns, and only while there is no check-out: the row may have changed
+    // since it was read, by another check-out or by new work hours.
+    const own = { id: attendance.id };
+    const { affected } = await this.attendanceRepository.update({ ...own, log_out_time: IsNull() }, changes);
+    if (!affected) throw new BadRequestException('User sudah check-out');
+    return this.withPublicPhotos(await this.attendanceRepository.findOneByOrFail(own));
   }
 
   async findFiltered(
@@ -296,7 +306,7 @@ export class AttendanceService {
 
     if (query.search) {
       qb.andWhere('user.username ILIKE :search', {
-        search: `%${query.search.replace(/[\\%_]/g, '\\$&')}%`,
+        search: containsPattern(query.search),
       });
     }
 
@@ -340,15 +350,8 @@ export class AttendanceService {
       .take(limit)
       .getManyAndCount();
 
-    const formattedData = data.map((item) => {
-      if (item.face_recognition) {
-        item.face_recognition = this.toPublicPhoto(item.face_recognition);
-      }
-      return item;
-    });
-
     return {
-      data: formattedData,
+      data: data.map((item) => this.withPublicPhotos(item)),
       total,
       page,
       limit,

@@ -1,27 +1,28 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
-import { Between, EntityManager, In, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
+import { Between, EntityManager, In, IsNull, LessThanOrEqual, MoreThanOrEqual, Not } from 'typeorm';
 import { wibDate, wibRange } from 'src/common/wib-time';
 import { Attendance } from 'src/entity/attendance.entity';
-import { Department } from 'src/entity/department.entity';
+import { EmployeeProfile } from 'src/entity/employee-profile.entity';
 import { Holiday } from 'src/entity/holiday.entity';
 import { LeaveRequest, LeaveStatus } from 'src/entity/leave-request.entity';
+import { OvertimeRequest } from 'src/entity/overtime-request.entity';
 import { Users } from 'src/entity/users.entity';
-import { monthDates, recapDays, summarize } from './attendance-recap';
+import { firstDay } from 'src/profile/employment';
+import { workDays } from 'src/leave/leave-balance';
+import { WorkSchedule } from 'src/entity/work-schedule.entity';
+import { RequestStatus } from 'src/approval/approval-request.entity';
+import type { Actor } from 'src/approval/approval.service';
+import { visibleDepartment } from 'src/approval/department-scope';
+import { isEmployedOn, monthDates, recapDays, RecapInput, summarize } from './attendance-recap';
 import { buildWorkbook, RecapEmployee } from './attendance-workbook';
 import { RecapQueryDto } from './dto/recap-query.dto';
-
-export interface RecapActor {
-  userId: string;
-  department_id?: string | null;
-  role?: { name: string } | null;
-}
 
 @Injectable()
 export class AttendanceRecapService {
   constructor(@InjectEntityManager() private readonly manager: EntityManager) {}
 
-  async recap(actor: RecapActor, query: RecapQueryDto) {
+  async recap(actor: Actor, query: RecapQueryDto) {
     const { employees, hasHolidays } = await this.load(actor, query);
     return {
       month: query.month,
@@ -30,24 +31,47 @@ export class AttendanceRecapService {
     };
   }
 
-  async workbook(actor: RecapActor, query: RecapQueryDto): Promise<Buffer> {
+  async workbook(actor: Actor, query: RecapQueryDto): Promise<Buffer> {
     return buildWorkbook((await this.load(actor, query)).employees);
   }
 
-  private async load(actor: RecapActor, query: RecapQueryDto) {
-    const { month } = query;
-    const departmentId = await this.allowedDepartment(actor, query);
+  /** One month of one employee, for a payslip. Null when the employee does not exist. */
+  async ofEmployee(id: string, month: string) {
+    const users = await this.manager.find(Users, { where: { id } });
+    if (users.length === 0) return null;
+
+    const { employees, periods, holidays, today } = await this.recapOf(users, month);
     const dates = monthDates(month);
     const [first, last] = [dates[0], dates[dates.length - 1]];
+    const period = periods.get(id)!;
+    const workingDays = workDays({ start_date: first, end_date: last }, holidays);
+    return {
+      // Someone who did not work here that month is left out of the recap.
+      summary: employees[0]?.summary ?? summarize([], { month, today, overtime: [], ...period }),
+      work_days_in_month: workingDays.length,
+      not_employed: workingDays.filter((date) => !isEmployedOn(date, period)).length,
+      has_holidays: holidays.size > 0,
+      month_finished: today > last,
+    };
+  }
 
+  private async load(actor: Actor, query: RecapQueryDto) {
+    const departmentId = await visibleDepartment(this.manager, actor, query);
     const users = await this.manager.find(Users, {
       where: departmentId ? { department_id: departmentId } : {},
       relations: ['department'],
       order: { username: 'ASC', id: 'ASC' },
     });
+    const { employees, holidays } = await this.recapOf(users, query.month);
+    return { employees, hasHolidays: holidays.size > 0 };
+  }
+
+  private async recapOf(users: Users[], month: string) {
+    const dates = monthDates(month);
+    const [first, last] = [dates[0], dates[dates.length - 1]];
     const ids = users.map(({ id }) => id);
     const { start, end } = wibRange(first, last);
-    const [records, leaves, holidays] = await Promise.all([
+    const [records, leaves, holidays, schedules, overtime, profiles] = await Promise.all([
       // Without the photos: a month of them would not fit in memory.
       this.manager.find(Attendance, {
         select: { id: true, user_id: true, log_in_time: true, log_out_time: true, work_mode: true },
@@ -62,22 +86,35 @@ export class AttendanceRecapService {
         },
       }),
       this.manager.find(Holiday, { where: { date: Between(first, last) } }),
+      this.manager.find(WorkSchedule),
+      this.manager.find(OvertimeRequest, {
+        where: { user_id: In(ids), status: RequestStatus.APPROVED, date: Between(first, last) },
+      }),
+      // Nothing else of the profile: this recap is not only for Admins.
+      this.manager.find(EmployeeProfile, {
+        select: { id: true, user_id: true, join_date: true },
+        where: { user_id: In(ids), join_date: Not(IsNull()) },
+      }),
     ]);
 
     const recordsOf = groupByUser(records);
     const leavesOf = groupByUser(leaves);
+    const overtimeOf = groupByUser(overtime);
+    const joinDates = new Map(profiles.map(({ user_id, join_date }) => [user_id, join_date!]));
     const holidayNames = new Map(holidays.map(({ date, name }) => [date, name]));
     const today = wibDate(new Date());
 
     const employees: RecapEmployee[] = [];
+    const periods = new Map<string, Pick<RecapInput, 'from' | 'until'>>();
     for (const user of users) {
-      const from = wibDate(user.created_at);
+      const from = firstDay(user.created_at, joinDates.get(user.id));
       const until = user.deleted_at ? wibDate(user.deleted_at) : null;
+      periods.set(user.id, { from, until });
       const own = recordsOf.get(user.id) ?? [];
       const wasEmployed = from <= last && (!until || until >= first);
       if (!wasEmployed && own.length === 0) continue;
 
-      const days = recapDays({
+      const input: RecapInput = {
         month,
         today,
         from,
@@ -85,7 +122,10 @@ export class AttendanceRecapService {
         holidays: holidayNames,
         records: own,
         leaves: leavesOf.get(user.id) ?? [],
-      });
+        schedules,
+        overtime: overtimeOf.get(user.id) ?? [],
+      };
+      const days = recapDays(input);
       employees.push({
         user: {
           id: user.id,
@@ -93,29 +133,11 @@ export class AttendanceRecapService {
           email: user.email,
           department: user.department?.name ?? null,
         },
-        summary: summarize(days),
+        summary: summarize(days, input),
         days,
       });
     }
-    return { employees, hasHolidays: holidays.length > 0 };
-  }
-
-  /** Admins may pick any department or none; a head only gets their own. */
-  private async allowedDepartment(
-    actor: RecapActor,
-    { department_id: requested, scope }: RecapQueryDto,
-  ): Promise<string | undefined> {
-    if (actor.role?.name === 'Admin' && scope !== 'team') return requested;
-
-    const department = actor.department_id
-      ? await this.manager.findOne(Department, {
-          where: { id: actor.department_id, head_id: actor.userId },
-        })
-      : null;
-    if (!department || (requested && requested !== department.id)) {
-      throw new ForbiddenException('Only Admins and department heads can see this recap');
-    }
-    return department.id;
+    return { employees, periods, holidays: new Set(holidayNames.keys()), today };
   }
 }
 

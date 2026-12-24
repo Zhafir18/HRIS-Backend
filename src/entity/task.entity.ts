@@ -64,6 +64,13 @@ export class Task {
   @Column({ type: 'date', nullable: true })
   due_date: string | null;
 
+  // The due date each reminder was sent for, so a changed due date is announced again.
+  @Column({ type: 'date', nullable: true })
+  due_soon_notified_for: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  overdue_notified_for: string | null;
+
   @Column({ type: 'timestamp', nullable: true })
   completed_at: Date | null;
 

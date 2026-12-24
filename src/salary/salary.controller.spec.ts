@@ -9,7 +9,7 @@ describe('SalaryController.findOne', () => {
       slips.find((s) => s.id === where.id && (!where.user_id || s.user_id === where.user_id)) ?? null,
     ),
   };
-  const controller = new SalaryController(new SalaryService(repository as any));
+  const controller = new SalaryController(new SalaryService(repository as any, {} as any, {} as any, {} as any));
   const as = (id: string, role: string | null) => ({ user: { userId: id, role: role && { name: role } } });
 
   it('returns the slip to its owner and to an admin', async () => {

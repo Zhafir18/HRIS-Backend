@@ -17,11 +17,16 @@ const input = (changes: Partial<RecapInput> = {}): RecapInput => ({
   holidays: new Map([['2026-12-25', 'Natal']]),
   records: [],
   leaves: [],
+  schedules: [],
+  overtime: [],
   ...changes,
 });
 const statusOn = (date: string, changes: Partial<RecapInput>) =>
   recapDays(input(changes)).find((day) => day.date === date)?.status;
-const summary = (changes: Partial<RecapInput>) => summarize(recapDays(input(changes)));
+const summary = (changes: Partial<RecapInput>) => {
+  const full = input(changes);
+  return summarize(recapDays(full), full);
+};
 
 describe('attendance recap', () => {
   it('knows the length of a month', () => {
@@ -40,6 +45,32 @@ describe('attendance recap', () => {
     ['08:00', 'Late'],
   ])('marks a check-in at %s as %s', (time, status) => {
     expect(statusOn('2026-12-01', { records: [record('2026-12-01', time)] })).toBe(status);
+  });
+
+  it('uses the schedule of each date for lateness', () => {
+    const schedules = [{ effective_from: '2026-12-02', start_time: '09:00', end_time: '18:00', grace_minutes: 10 }];
+    const records = ['2026-12-01', '2026-12-02'].map((date) => record(date, '09:09'));
+    expect(summary({ schedules, records })).toMatchObject({ present: 2, late: 1 });
+    expect(statusOn('2026-12-03', { schedules, records: [record('2026-12-03', '09:10')] })).toBe('Late');
+  });
+
+  it('adds up overtime of the month until today', () => {
+    const overtime = [
+      { date: '2026-11-30', hours: 5 },
+      { date: '2026-12-01', hours: 0.1 },
+      { date: '2026-12-01', hours: 0.2 },
+      { date: '2026-12-05', hours: 4 },
+      { date: '2026-12-31', hours: 2 },
+    ];
+    expect(summary({ overtime }).overtime_hours).toBe(6.3);
+    expect(summary({ overtime, today: '2026-12-05' }).overtime_hours).toBe(4.3);
+  });
+
+  it('leaves out overtime before the first and after the last day', () => {
+    const overtime = ['2026-12-01', '2026-12-10', '2026-12-20'].map((date) => ({ date, hours: 1 }));
+    expect(summary({ overtime, from: '2026-12-10' }).overtime_hours).toBe(2);
+    expect(summary({ overtime, until: '2026-12-10' }).overtime_hours).toBe(2);
+    expect(summary({ overtime, from: '2026-12-02', until: '2026-12-09' }).overtime_hours).toBe(0);
   });
 
   it('counts late days as present and adds up the hours', () => {
