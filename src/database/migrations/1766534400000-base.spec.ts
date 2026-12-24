@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { QueryRunner } from 'typeorm';
 import { databaseOptions, ENTITIES } from '../options';
 import { Base1766534400000, TABLES } from './1766534400000-base';
@@ -11,6 +12,10 @@ const databaseWith = (tables: string[]) => {
   };
   return { queries, runner: { query } as unknown as QueryRunner };
 };
+
+beforeAll(() => {
+  process.env.DATA_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+});
 
 describe('base migration', () => {
   it('creates every table in an empty database', async () => {

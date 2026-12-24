@@ -7,7 +7,7 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { decimalAsNumber } from 'src/common/decimal';
+import { encrypted } from 'src/encryption/encrypted';
 import type { TaxStatus } from './employee-profile.entity';
 import { Users } from './users.entity';
 
@@ -74,21 +74,21 @@ export class Salary {
   user: Users;
 
   /** Net pay. */
-  @Column({ type: 'decimal', precision: 12, scale: 2 })
+  @Column({ type: 'text', transformer: encrypted.decimal('salary.amount', 2) })
   amount: number;
 
   // Slips from before these columns only have the net pay.
-  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: decimalAsNumber })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.number('salary.base_salary', 2) })
   base_salary: number | null;
 
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.json('salary.items') })
   items: SalaryItem[] | null;
 
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.json('salary.attendance') })
   attendance: SalaryAttendance | null;
 
   /** Null when the tax was not calculated by the app. */
-  @Column({ type: 'jsonb', nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.json('salary.tax') })
   tax: SalaryTax | null;
 
   @Column({ type: 'timestamp', nullable: true })

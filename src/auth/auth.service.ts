@@ -10,6 +10,9 @@ import { Roles } from "src/entity/roles.entity";
 import { MailService } from "src/mail/mail.service";
 import { LoginAttempts } from "./login-attempts";
 
+/** A copy of the database must not contain links that still work. */
+const hashOf = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+
 @Injectable()
 export class AuthService {
   private readonly loginAttempts = new LoginAttempts();
@@ -74,7 +77,7 @@ export class AuthService {
     expires.setHours(expires.getHours() + 1); // 1 hour expiry
 
     await this.usersService.update(user.id, {
-      reset_password_token: token,
+      reset_password_token: hashOf(token),
       reset_password_expires: expires,
     });
 
@@ -84,7 +87,7 @@ export class AuthService {
   }
 
   async resetPassword(token: string, newPassword: string) {
-    const user = await this.usersService.findByResetToken(token);
+    const user = await this.usersService.findByResetToken(hashOf(token));
 
     if (!user || !user.reset_password_expires || user.reset_password_expires < new Date()) {
       throw new BadRequestException('Token tidak valid atau sudah kedaluwarsa');

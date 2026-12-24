@@ -74,6 +74,7 @@ Nilai itu nanti diisi ke `BREVO_API_KEY`.
    | `DB_DATABASE` | nama database Neon |
    | `BREVO_API_KEY` | API key Brevo v3 (`xkeysib-...`) |
    | `MAIL_FROM` | sender yang sudah diverifikasi Brevo, mis. `HRIS Demo <no-reply@domainmu.com>` |
+   | `DATA_ENCRYPTION_KEY` | kunci enkripsi, lihat [Kunci enkripsi](#kunci-enkripsi) |
    | `GEMINI_API_KEY` | API key dari [Google AI Studio](https://aistudio.google.com/app/apikey) |
    | `CORS_ORIGIN` | isi sementara `http://localhost:5173` (diperbarui di langkah d) |
    | `FRONTEND_URL` | isi sementara `http://localhost:5173` (diperbarui di langkah d) |
@@ -95,6 +96,17 @@ Tabel dibuat dan diubah lewat **migrasi** di `src/database/migrations`. Setiap m
 - **Mengubah entity:** isi `DB_*` dengan database lokal, lalu jalankan `npm run migration:generate -- src/database/migrations/<nama>`, periksa hasilnya, dan tambahkan ke `migrations/index.ts`. TypeORM mengganti jenis kolom dengan menghapus kolom lama beserta isinya, jadi ganti bagian itu dengan `ALTER COLUMN ... TYPE ... USING ...`.
 - **`DB_SYNCHRONIZE` tidak dibaca lagi.** Versi sebelum migrasi masih membacanya: jangan menjalankan versi lama dengan nilai `true` ke database yang dipakai, karena kolom yang sudah berubah bisa terhapus beserta isinya.
 - **"This database is behind":** database itu belum pernah diselaraskan ke versi terakhir sebelum migrasi. Buat backup, lalu tambahkan tabel yang kurang lebih dulu.
+
+### Kunci enkripsi
+
+Gaji, slip gaji, dan kontak pribadi disimpan terenkripsi (AES-256-GCM), dengan kunci di env `DATA_ENCRYPTION_KEY`. Aplikasi tidak menyala tanpa kunci, atau dengan kunci yang tidak cocok dengan data.
+
+- **Membuat kunci:** `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
+- **Simpan salinannya** di password manager, terpisah dari backup database. Kunci hilang berarti datanya tidak bisa dibaca lagi. Jangan simpan di repo.
+- **Data lama** dienkripsi di latar belakang setelah aplikasi menyala. Log `All sensitive data uses the current key` menandakan semuanya selesai.
+- **Mengganti kunci:** isi `DATA_ENCRYPTION_KEYS_OLD` dengan kunci lama dan `DATA_ENCRYPTION_KEY` dengan kunci baru, lalu redeploy. Hapus kunci lama dari env setelah log di atas muncul, tetapi simpan selama masih ada backup yang memakainya.
+- **Membatalkan enkripsi:** hentikan aplikasi dan buat backup. Dari laptop, isi env `DB_*` dan `DATA_ENCRYPTION_KEY`, lalu jalankan `npm run migration:revert` sekali untuk setiap migrasi enkripsi. Setelah itu pasang versi aplikasi sebelum enkripsi.
+- **Kolom terenkripsi baru:** pakai `encrypted` dari `src/encryption/encrypted.ts` di entity dan buat migrasi yang mengubah jenis kolomnya ke `text`.
 
 > **Catatan:** `/api/health` sengaja tidak menyentuh database, jadi service bisa saja terlihat "live" walau kredensial Neon salah. Pastikan uji login sungguhan di langkah (g).
 
@@ -133,6 +145,7 @@ Jalankan seed dari laptop, bukan dari Render, dengan `.env` yang menunjuk ke dat
    DB_PASSWORD=<password Neon>
    DB_DATABASE=hris
    DB_SSL=true
+   DATA_ENCRYPTION_KEY=<kunci yang sama dengan di Render>
    SEED_PASSWORD=<password kuat pilihan Anda>
    ```
 

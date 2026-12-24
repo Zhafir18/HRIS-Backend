@@ -1,5 +1,5 @@
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
-import { decimalAsNumber } from 'src/common/decimal';
+import { encrypted } from 'src/encryption/encrypted';
 import { Users } from './users.entity';
 
 export enum ContractType {
@@ -42,13 +42,13 @@ export class EmployeeProfile {
   @Column({ type: 'date', nullable: true })
   join_date: string | null;
 
-  @Column({ type: 'varchar', length: 30, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('employee_profile.phone') })
   phone: string | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('employee_profile.emergency_name') })
   emergency_name: string | null;
 
-  @Column({ type: 'varchar', length: 30, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('employee_profile.emergency_phone') })
   emergency_phone: string | null;
 
   @Column({ type: 'varchar', length: 20, nullable: true })
@@ -57,10 +57,10 @@ export class EmployeeProfile {
   @Column({ type: 'date', nullable: true })
   contract_end: string | null;
 
-  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, transformer: decimalAsNumber })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.number('employee_profile.base_salary', 2) })
   base_salary: number | null;
 
-  @Column({ type: 'varchar', length: 4, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('employee_profile.tax_status') })
   tax_status: TaxStatus | null;
 
   @Column({ type: 'boolean', default: true })

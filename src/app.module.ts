@@ -3,6 +3,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { databaseOptions } from './database/options';
+import { EncryptionModule } from './encryption/encryption.module';
 import { UsersModule } from './users/users.module';
 import { RolesModule } from './roles/roles.module';
 import { DepartmentModule } from './department/department.module';
@@ -34,6 +35,7 @@ import { WorkScheduleModule } from './work-schedule/work-schedule.module';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => databaseOptions((name) => config.get<string>(name)),
     }),
+    EncryptionModule,
     UsersModule,
     RolesModule,
     DepartmentModule,
