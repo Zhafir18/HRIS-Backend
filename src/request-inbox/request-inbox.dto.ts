@@ -6,7 +6,7 @@ export const REQUEST_KINDS = ['leave', 'corrections', 'overtime'] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
 
 export class RequestInboxQueryDto extends PageQueryDto {
-  /** mine: this Admin has to decide; heads: a department head should. */
+  /** mine: this Admin has to decide; heads: a department head should, and still has time to. */
   @IsIn(['mine', 'heads'])
   @IsOptional()
   scope: 'mine' | 'heads' = 'mine';

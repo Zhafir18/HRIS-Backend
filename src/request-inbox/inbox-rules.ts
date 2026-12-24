@@ -1,6 +1,7 @@
 import { addDays, wibDate } from 'src/common/wib-time';
 
 const URGENT_WITHIN_DAYS = 2;
+const HEAD_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface Employee {
@@ -42,4 +43,9 @@ export function inInboxOrder(a: Waiting, b: Waiting): number {
 /** Days since it was sent, by the WIB calendar: 0 is today. */
 export function waitingDays(sent: Date, now: Date): number {
   return Math.max(0, (Date.parse(wibDate(now)) - Date.parse(wibDate(sent))) / DAY_MS);
+}
+
+/** Whether an Admin should step in for a head who has not decided yet. */
+export function isLeftByHead(days: number, urgent: boolean): boolean {
+  return urgent || days > HEAD_DAYS;
 }

@@ -1,4 +1,4 @@
-import { inInboxOrder, isUrgent, waitsForHead, waitingDays } from './inbox-rules';
+import { inInboxOrder, isLeftByHead, isUrgent, waitsForHead, waitingDays } from './inbox-rules';
 
 describe('who has to decide a request', () => {
   const heads = new Map([['it', 'h']]);
@@ -17,6 +17,11 @@ describe('who has to decide a request', () => {
   ])('needs the Admin for an employee %s', (_name, person, adminId) => {
     expect(waitsForHead(person, heads, adminId)).toBe(false);
   });
+});
+
+it('passes a request on when the head took more than two days, or when it is urgent', () => {
+  expect([0, 2, 3].map((days) => isLeftByHead(days, false))).toEqual([false, false, true]);
+  expect(isLeftByHead(0, true)).toBe(true);
 });
 
 it('marks leave that starts within two days, or has started', () => {

@@ -11,7 +11,7 @@ import { OvertimeRequest } from 'src/entity/overtime-request.entity';
 import { Users } from 'src/entity/users.entity';
 import { LeaveService } from 'src/leave/leave.service';
 import { OvertimeService } from 'src/overtime/overtime.service';
-import { inInboxOrder, isUrgent, waitingDays, waitsForHead } from './inbox-rules';
+import { inInboxOrder, isLeftByHead, isUrgent, waitingDays, waitsForHead } from './inbox-rules';
 import { REQUEST_KINDS, RequestInboxQueryDto, RequestKind } from './request-inbox.dto';
 
 const ENTITIES: Record<RequestKind, EntityTarget<PendingRow>> = {
@@ -31,7 +31,11 @@ interface PendingRow {
 interface Pending extends PendingRow {
   kind: RequestKind;
   urgent: boolean;
+  waiting_days: number;
+  /** A head should decide, and still has time to. */
   forHead: boolean;
+  /** A head should have decided by now. */
+  head_is_late: boolean;
 }
 
 /** Everything that waits for a decision, of every kind. Read from the requests themselves. */
@@ -75,14 +79,16 @@ export class RequestInboxService {
       this.activeHeads(),
       ...kinds.map((kind) => this.manager.find(ENTITIES[kind], this.pendingOptions(kind))),
     ]);
-    const today = wibDate(new Date());
+    const now = new Date();
+    const today = wibDate(now);
     return kinds.flatMap((kind, i) =>
-      lists[i].map((row) => ({
-        ...row,
-        kind,
-        urgent: isUrgent(row, today),
-        forHead: waitsForHead(row.user, heads, adminId),
-      })),
+      lists[i].map((row) => {
+        const urgent = isUrgent(row, today);
+        const waiting_days = waitingDays(row.created_at, now);
+        const hasHead = waitsForHead(row.user, heads, adminId);
+        const isLeft = isLeftByHead(waiting_days, urgent);
+        return { ...row, kind, urgent, waiting_days, forHead: hasHead && !isLeft, head_is_late: hasHead && isLeft };
+      }),
     );
   }
 
@@ -132,16 +138,16 @@ export class RequestInboxService {
       this.overtime.findByIds(idsOf('overtime')),
     ]);
     const byId = new Map((details.flat() as { id: string }[]).map((row) => [row.id, row]));
-    const now = new Date();
     return page
       .filter(({ id }) => byId.has(id)) // cancelled a moment ago
-      .map(({ id, kind, urgent, created_at, user }) => ({
+      .map(({ id, kind, urgent, waiting_days, head_is_late, user }) => ({
         ...byId.get(id),
         user: { id: user.id, username: user.username, email: user.email },
         kind,
         urgent,
         department: user.department?.name ?? null,
-        waiting_days: waitingDays(created_at, now),
+        waiting_days,
+        head_is_late,
       }));
   }
 }
