@@ -1,8 +1,8 @@
 import { IsEnum, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
-import { PageQueryDto } from 'src/common/pagination.dto';
+import { DatedListQueryDto } from 'src/common/list-filter';
 import { RequestStatus } from './approval-request.entity';
 
-export class RequestListQueryDto extends PageQueryDto {
+export class RequestListQueryDto extends DatedListQueryDto {
   @IsEnum(RequestStatus)
   @IsOptional()
   status?: RequestStatus;

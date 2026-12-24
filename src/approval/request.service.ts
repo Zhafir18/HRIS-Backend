@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { DeepPartial, EntityManager, FindOptionsOrder, FindOptionsWhere, IsNull, Not, Repository } from 'typeorm';
+import { inPeriod, searchedUsers } from 'src/common/list-filter';
 import { PaginatedResult } from 'src/common/pagination.dto';
 import { Users } from 'src/entity/users.entity';
 import { ApprovalRequest, RequestStatus } from './approval-request.entity';
@@ -57,7 +58,7 @@ export abstract class RequestService<T extends ApprovalRequest> {
   }
 
   findAll(query: RequestListQueryDto) {
-    return this.list({}, query);
+    return this.list(query.department_id ? { user: { department_id: query.department_id } } : {}, query);
   }
 
   async decide(actor: Actor, id: string, { status, review_notes }: DecideRequestDto): Promise<T> {
@@ -113,9 +114,18 @@ export abstract class RequestService<T extends ApprovalRequest> {
     throw new NotFoundException('Request not found');
   }
 
-  private async list(where: object, { page, limit, status }: RequestListQueryDto): Promise<PaginatedResult<object>> {
+  private async list(
+    where: { user_id?: string; user?: FindOptionsWhere<Users> },
+    { page, limit, status, search, from, to }: RequestListQueryDto,
+  ): Promise<PaginatedResult<object>> {
+    const date = inPeriod(from, to);
     const [requests, total] = await this.requests.findAndCount({
-      where: { ...where, ...(status ? { status } : {}) } as FindOptionsWhere<T>,
+      where: searchedUsers(search).map((user) => ({
+        ...where,
+        ...(status && { status }),
+        ...(date && { date }),
+        user: { ...where.user, ...user },
+      })) as FindOptionsWhere<T>[],
       relations: ['user'],
       order: { created_at: 'DESC', id: 'ASC' } as FindOptionsOrder<T>,
       skip: (page - 1) * limit,

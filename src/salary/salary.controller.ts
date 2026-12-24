@@ -21,6 +21,7 @@ import {
   CreateSalaryDto,
   PreviewSalaryDto,
   SalaryDraftQueryDto,
+  SalaryListQueryDto,
   UpdateSalaryStatusDto,
 } from './dto/salary.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -39,17 +40,13 @@ export class SalaryController {
   }
 
   @Get()
-  findAll(
-    @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10,
-    @Query('userId') userId?: string,
-    @Request() req?,
-  ) {
+  findAll(@Request() req, @Query() query: SalaryListQueryDto) {
+    const { page, limit } = query;
     // If not Admin, only allow viewing own salary
     if (req.user.role?.name !== 'Admin') {
-      return this.salaryService.findAll(page, limit, req.user.id);
+      return this.salaryService.findAll({ page, limit, userId: req.user.userId });
     }
-    return this.salaryService.findAll(page, limit, userId);
+    return this.salaryService.findAll(query);
   }
 
   @Get('draft')

@@ -1,13 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThanOrEqual, Repository } from 'typeorm';
-import { addDays, wibDate } from 'src/common/wib-time';
+import { wibDate } from 'src/common/wib-time';
 import { EmployeeProfile } from 'src/entity/employee-profile.entity';
 import { Users } from 'src/entity/users.entity';
-import { contractProblem } from './profile-rules';
+import { ContractFilter, contractEndRange, contractProblem } from './profile-rules';
 import { UpdateProfileDto } from './profile.dto';
-
-const CONTRACT_NOTICE_DAYS = 30;
 
 const toView = (user_id: string, profile: EmployeeProfile | null) => ({
   user_id,
@@ -67,11 +65,12 @@ export class ProfileService {
     return this.find(userId);
   }
 
-  /** Active employees whose contract ends within 30 days or has ended. */
+  /** Active employees whose contract ends soon or has ended. */
   async contractsEnding() {
+    const { to } = contractEndRange(ContractFilter.ATTENTION, wibDate(new Date()));
     const profiles = await this.profiles.find({
       where: {
-        contract_end: LessThanOrEqual(addDays(wibDate(new Date()), CONTRACT_NOTICE_DAYS)),
+        contract_end: LessThanOrEqual(to),
         user: { deleted_at: IsNull() },
       },
       relations: ['user'],

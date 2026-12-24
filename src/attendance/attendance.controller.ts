@@ -19,6 +19,7 @@ import { PaginatedResult } from 'src/common/pagination.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { RolesDecorator } from 'src/auth/roles.decorator';
+import { AttendanceListQueryDto } from './dto/attendance-list-query.dto';
 import { RecapQueryDto } from './dto/recap-query.dto';
 import { CheckInDto } from './dto/check-in.dto';
 import { CheckOutDto } from './dto/check-out.dto';
@@ -73,25 +74,8 @@ export class AttendanceController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RolesDecorator('Admin')
   @Get('all')
-  findAllAttendance(
-    @Query()
-    query: {
-      search?: string;
-      username?: string;
-      userId?: string;
-      user_id?: string;
-      status?: string;
-      startDate?: string;
-      endDate?: string;
-      date?: string;
-      page?: string;
-      limit?: string;
-    },
-  ): Promise<PaginatedResult<Attendance>> {
-    const page = parseInt(query.page || '1', 10);
-    const limit = parseInt(query.limit || '10', 10);
-
-    return this.attendanceService.findFiltered(query, undefined, page, limit);
+  findAllAttendance(@Query() query: AttendanceListQueryDto): Promise<PaginatedResult<Attendance>> {
+    return this.attendanceService.findFiltered(query, undefined, query.page, query.limit);
   }
 
   // Admins and department heads; the service checks which employees.

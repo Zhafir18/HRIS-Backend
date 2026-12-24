@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, HttpException, Injectable, Logg
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, Repository } from 'typeorm';
 import { AttendanceRecapService } from 'src/attendance/attendance-recap.service';
+import { containsPattern } from 'src/common/like';
 import { MAX_AMOUNT } from 'src/common/decimal';
 import { PayrollSettingService } from 'src/overtime/payroll-setting.service';
 import { ProfileService } from 'src/profile/profile.service';
@@ -14,6 +15,7 @@ import {
   PreviewSalaryDto,
   SalaryDraftQueryDto,
   SalaryItemDto,
+  SalaryListQueryDto,
   UpdateSalaryStatusDto,
 } from './dto/salary.dto';
 import { PaginatedResult } from 'src/common/pagination.dto';
@@ -134,7 +136,8 @@ export class SalaryService {
     return { created, failed };
   }
 
-  async findAll(page: number = 1, limit: number = 10, userId?: string): Promise<PaginatedResult<Salary>> {
+  async findAll(query: SalaryListQueryDto): Promise<PaginatedResult<Salary>> {
+    const { page, limit, userId, search, department_id, month, year, status } = query;
     const skip = (page - 1) * limit;
     const qb = this.salaryRepository
       .createQueryBuilder('salary')
@@ -144,8 +147,13 @@ export class SalaryService {
       // Without it, slips of one month could change places between pages.
       .addOrderBy('salary.id', 'ASC');
 
-    if (userId) {
-      qb.where('salary.user_id = :userId', { userId });
+    if (userId) qb.andWhere('salary.user_id = :userId', { userId });
+    if (department_id) qb.andWhere('user.department_id = :department_id', { department_id });
+    if (month) qb.andWhere('salary.month = :month', { month });
+    if (year) qb.andWhere('salary.year = :year', { year });
+    if (status) qb.andWhere('salary.status = :status', { status });
+    if (search) {
+      qb.andWhere('(user.username ILIKE :search OR user.email ILIKE :search)', { search: containsPattern(search) });
     }
 
     const [data, total] = await qb.skip(skip).take(limit).getManyAndCount();

@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectEntityManager } from '@nestjs/typeorm';
-import { EntityManager, ILike, In, IsNull, Not } from 'typeorm';
+import { EntityManager, In, IsNull, Not } from 'typeorm';
+import { searchedUsers } from 'src/common/list-filter';
 import { wibDate } from 'src/common/wib-time';
 import { Holiday } from 'src/entity/holiday.entity';
 import { LeaveAllowance } from 'src/entity/leave-allowance.entity';
@@ -72,12 +73,13 @@ export class LeaveBalanceService {
     return (await this.balances([user])).get(userId)!;
   }
 
-  async list({ page, limit, search }: AllowanceListQueryDto) {
+  async list({ page, limit, search, department_id }: AllowanceListQueryDto) {
     const [users, total] = await this.manager.findAndCount(Users, {
-      where: {
+      where: searchedUsers(search).map((user) => ({
+        ...user,
         deleted_at: IsNull(),
-        ...(search ? { username: ILike(`%${search.replace(/[\\%_]/g, '\\$&')}%`) } : {}),
-      },
+        ...(department_id && { department_id }),
+      })),
       relations: ['department'],
       order: { username: 'ASC', id: 'ASC' },
       skip: (page - 1) * limit,

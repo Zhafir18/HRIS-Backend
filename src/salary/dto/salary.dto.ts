@@ -20,6 +20,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { MAX_AMOUNT } from 'src/common/decimal';
+import { EmployeeListQueryDto } from 'src/common/list-filter';
 import { Trim } from 'src/common/trim.decorator';
 import { SalaryItemKind, SalaryItemType, SalaryStatus } from '../../entity/salary.entity';
 
@@ -35,6 +36,31 @@ export class SalaryMonthDto {
   @Min(2000)
   @Max(2099)
   year: number;
+}
+
+/** Everything but the page is only for an Admin. */
+export class SalaryListQueryDto extends EmployeeListQueryDto {
+  @IsUUID()
+  @IsOptional()
+  userId?: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  @IsOptional()
+  month?: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(2000)
+  @Max(2099)
+  @IsOptional()
+  year?: number;
+
+  @IsEnum(SalaryStatus)
+  @IsOptional()
+  status?: SalaryStatus;
 }
 
 export class SalaryDraftQueryDto extends SalaryMonthDto {
