@@ -7,6 +7,7 @@ import {
 } from 'typeorm';
 import { Exclude } from 'class-transformer';
 import { Users } from './users.entity';
+import { encrypted } from 'src/encryption/encrypted';
 
 export enum AttendanceStatus {
   TELAT = 'Late',
@@ -38,29 +39,29 @@ export class Attendance {
   @Column({ type: 'varchar', nullable: true })
   work_mode: WorkMode;
 
-  @Column({ type: 'decimal', precision: 10, scale: 8, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.decimal('attendance.latitude', 8) })
   latitude: number;
 
-  @Column({ type: 'decimal', precision: 11, scale: 8, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.decimal('attendance.longitude', 8) })
   longitude: number;
 
-  @Column({ type: 'varchar', length: 100, nullable: false })
+  @Column({ type: 'text', transformer: encrypted.text('attendance.location') })
   location: string;
 
-  @Column({ type: 'text', nullable: false })
+  @Column({ type: 'text', transformer: encrypted.text('attendance.face_recognition') })
   face_recognition: string;
 
   // Older records have none of these: check-out used to overwrite the check-in place.
-  @Column({ type: 'decimal', precision: 10, scale: 8, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.decimal('attendance.check_out_latitude', 8) })
   check_out_latitude: number | null;
 
-  @Column({ type: 'decimal', precision: 11, scale: 8, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.decimal('attendance.check_out_longitude', 8) })
   check_out_longitude: number | null;
 
-  @Column({ type: 'varchar', length: 100, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('attendance.check_out_location') })
   check_out_location: string | null;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('attendance.check_out_photo') })
   check_out_photo: string | null;
   
   @Exclude()
