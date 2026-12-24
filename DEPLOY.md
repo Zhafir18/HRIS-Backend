@@ -78,7 +78,7 @@ Nilai itu nanti diisi ke `BREVO_API_KEY`.
    | `CORS_ORIGIN` | isi sementara `http://localhost:5173` (diperbarui di langkah d) |
    | `FRONTEND_URL` | isi sementara `http://localhost:5173` (diperbarui di langkah d) |
 
-   Env berikut sudah terisi otomatis oleh Blueprint: `NODE_ENV`, `PORT`, `DB_TYPE`, `DB_PORT`, `DB_SSL`, `DB_SYNCHRONIZE`, `PHOTO_STORAGE`, `MAIL_DRIVER`, `COOKIE_SAMESITE`, `COOKIE_SECURE`, `GEMINI_MODEL`, dan `JWT_SECRET_KEY` (dibuat acak oleh Render).
+   Env berikut sudah terisi otomatis oleh Blueprint: `NODE_ENV`, `PORT`, `DB_TYPE`, `DB_PORT`, `DB_SSL`, `PHOTO_STORAGE`, `MAIL_DRIVER`, `COOKIE_SAMESITE`, `COOKIE_SECURE`, `GEMINI_MODEL`, dan `JWT_SECRET_KEY` (dibuat acak oleh Render).
 5. Klik **Apply** / **Deploy** dan tunggu build Docker selesai.
 6. Catat URL backend, bentuknya `https://<nama>.onrender.com`.
 7. Cek health check:
@@ -88,7 +88,13 @@ Nilai itu nanti diisi ke `BREVO_API_KEY`.
    # -> {"status":"ok"}
    ```
 
-> **⚠️ Risiko `DB_SYNCHRONIZE=true`:** nilai ini ada di Blueprint supaya tabel langsung terbentuk di DB baru (praktis untuk demo). TypeORM akan menyelaraskan skema otomatis setiap backend start, sehingga **perubahan entity bisa menghapus kolom atau data**. Ini **hanya layak untuk demo** — untuk pemakaian nyata, set `DB_SYNCHRONIZE=false` dan kelola skema lewat migration.
+### Perubahan database
+
+Tabel dibuat dan diubah lewat **migrasi** di `src/database/migrations`. Setiap migrasi berjalan sekali, saat aplikasi pertama kali menyala dengan versi itu. Kalau gagal, perubahannya dibatalkan dan aplikasi tidak menyala.
+
+- **Mengubah entity:** isi `DB_*` dengan database lokal, lalu jalankan `npm run migration:generate -- src/database/migrations/<nama>`, periksa hasilnya, dan tambahkan ke `migrations/index.ts`. TypeORM mengganti jenis kolom dengan menghapus kolom lama beserta isinya, jadi ganti bagian itu dengan `ALTER COLUMN ... TYPE ... USING ...`.
+- **`DB_SYNCHRONIZE` tidak dibaca lagi.** Versi sebelum migrasi masih membacanya: jangan menjalankan versi lama dengan nilai `true` ke database yang dipakai, karena kolom yang sudah berubah bisa terhapus beserta isinya.
+- **"This database is behind":** database itu belum pernah diselaraskan ke versi terakhir sebelum migrasi. Buat backup, lalu tambahkan tabel yang kurang lebih dulu.
 
 > **Catatan:** `/api/health` sengaja tidak menyentuh database, jadi service bisa saja terlihat "live" walau kredensial Neon salah. Pastikan uji login sungguhan di langkah (g).
 
@@ -127,7 +133,6 @@ Jalankan seed dari laptop, bukan dari Render, dengan `.env` yang menunjuk ke dat
    DB_PASSWORD=<password Neon>
    DB_DATABASE=hris
    DB_SSL=true
-   DB_SYNCHRONIZE=true                             # agar tabel terbentuk saat seed
    SEED_PASSWORD=<password kuat pilihan Anda>
    ```
 

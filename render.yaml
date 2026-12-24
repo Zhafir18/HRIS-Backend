@@ -27,10 +27,10 @@ services:
         value: "5432"
       - key: DB_SSL
         value: "true"
-      # Peringatan: synchronize membuat TypeORM menyelaraskan skema otomatis dan
-      # bisa menghapus kolom/data bila entity berubah. Aman untuk demo saja.
+      # Tidak lagi dibaca aplikasi (tabel berubah lewat migrasi). Tetap "false" supaya
+      # versi lama yang terpasang kembali tidak menyelaraskan tabel dan menghapus data.
       - key: DB_SYNCHRONIZE
-        value: "true"
+        value: "false"
 
       # ---- Absensi ----
       # Filesystem Render free tier tidak permanen, jadi foto disimpan di database.
