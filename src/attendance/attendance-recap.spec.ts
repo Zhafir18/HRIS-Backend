@@ -1,6 +1,6 @@
 import { WorkMode } from 'src/entity/attendance.entity';
 import { LeaveType } from 'src/entity/leave-request.entity';
-import { monthDates, RecapInput, recapDays, summarize } from './attendance-recap';
+import { monthsBetween, monthDates, RecapInput, recapDays, summarize } from './attendance-recap';
 
 // December 2026: the 1st is a Tuesday, so it has 23 weekdays.
 const wib = (value: string) => new Date(`${value}:00+07:00`);
@@ -27,6 +27,15 @@ const summary = (changes: Partial<RecapInput>) => {
   const full = input(changes);
   return summarize(recapDays(full), full);
 };
+
+describe('monthsBetween', () => {
+  it('gives every month the days touch', () => {
+    expect(monthsBetween('2026-12-05', '2026-12-31')).toEqual(['2026-12']);
+    expect(monthsBetween('2026-12-31', '2027-01-01')).toEqual(['2026-12', '2027-01']);
+    // 31 days back from 3 March reaches January.
+    expect(monthsBetween('2027-01-31', '2027-03-02')).toEqual(['2027-01', '2027-02', '2027-03']);
+  });
+});
 
 describe('attendance recap', () => {
   it('knows the length of a month', () => {

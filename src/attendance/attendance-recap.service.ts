@@ -14,7 +14,7 @@ import { WorkSchedule } from 'src/entity/work-schedule.entity';
 import { RequestStatus } from 'src/approval/approval-request.entity';
 import type { Actor } from 'src/approval/approval.service';
 import { visibleDepartment } from 'src/approval/department-scope';
-import { isEmployedOn, monthDates, recapDays, RecapInput, summarize } from './attendance-recap';
+import { isEmployedOn, monthDates, monthsBetween, RecapDay, recapDays, RecapInput, summarize } from './attendance-recap';
 import { buildWorkbook, RecapEmployee } from './attendance-workbook';
 import { RecapQueryDto } from './dto/recap-query.dto';
 
@@ -59,6 +59,15 @@ export class AttendanceRecapService {
         ]),
       ),
     };
+  }
+
+  /** The days of one employee from one date to another, oldest first. */
+  async daysOf(userId: string, from: string, to: string): Promise<RecapDay[]> {
+    const users = await this.manager.find(Users, { where: { id: userId } });
+    const recaps = await Promise.all(monthsBetween(from, to).map((month) => this.recapOf(users, month)));
+    return recaps
+      .flatMap(({ employees }) => employees.flatMap(({ days }) => days))
+      .filter(({ date }) => from <= date && date <= to);
   }
 
   private async load(actor: Actor, query: RecapQueryDto) {

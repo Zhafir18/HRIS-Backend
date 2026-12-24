@@ -1,4 +1,4 @@
-import { correctionProblem } from './correction-rules';
+import { correctionPeriod, correctionProblem } from './correction-rules';
 
 const check = (changes: object) =>
   correctionProblem(
@@ -22,5 +22,12 @@ describe('correction rules', () => {
     expect(check({ check_out: '08:01' })).toBeNull();
     expect(check({ check_out: '08:00' })).toMatch(/after/);
     expect(check({ check_out: '07:00' })).toMatch(/after/);
+  });
+});
+
+describe('correctionPeriod', () => {
+  it('runs from 31 days ago to yesterday, but not before the first day', () => {
+    expect(correctionPeriod('2026-12-24', '2020-01-01')).toEqual({ from: '2026-11-23', to: '2026-12-23' });
+    expect(correctionPeriod('2026-12-24', '2026-12-10')).toEqual({ from: '2026-12-10', to: '2026-12-23' });
   });
 });

@@ -72,6 +72,18 @@ export function monthDates(month: string): string[] {
   return Array.from({ length }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
 }
 
+/** The months (YYYY-MM) that the days from one date to another are in. */
+export function monthsBetween(from: string, to: string): string[] {
+  const months: string[] = [];
+  let [year, month] = from.split('-').map(Number);
+  for (let current = from.slice(0, 7); current <= to.slice(0, 7); ) {
+    months.push(current);
+    [year, month] = month === 12 ? [year + 1, 1] : [year, month + 1];
+    current = `${year}-${String(month).padStart(2, '0')}`;
+  }
+  return months;
+}
+
 const isWeekend = (date: string): boolean => [0, 6].includes(new Date(date).getUTCDay());
 
 const round = (value: number): number => Math.round(value * 100) / 100;

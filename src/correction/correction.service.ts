@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, EntityManager, Repository } from 'typeorm';
+import { AttendanceRecapService } from 'src/attendance/attendance-recap.service';
 import { RequestStatus } from 'src/approval/approval-request.entity';
 import { ApprovalService } from 'src/approval/approval.service';
 import { RequestService } from 'src/approval/request.service';
@@ -11,7 +12,7 @@ import { Users } from 'src/entity/users.entity';
 import { firstDayOf } from 'src/profile/employment';
 import { isLate } from 'src/work-schedule/schedule';
 import { WorkScheduleService } from 'src/work-schedule/work-schedule.service';
-import { correctionProblem } from './correction-rules';
+import { correctionPeriod, correctionProblem } from './correction-rules';
 import { CreateCorrectionDto } from './correction.dto';
 
 /** The attendance of one person on one WIB day. */
@@ -27,12 +28,38 @@ export class CorrectionService extends RequestService<AttendanceCorrection> {
     corrections: Repository<AttendanceCorrection>,
     approval: ApprovalService,
     private readonly schedules: WorkScheduleService,
+    private readonly recaps: AttendanceRecapService,
   ) {
     super(corrections, approval, 'Attendance correction');
   }
 
   create(userId: string, data: CreateCorrectionDto): Promise<AttendanceCorrection> {
     return this.submit(userId, data);
+  }
+
+  /** The days this employee can ask a correction for, newest first. */
+  async days(userId: string) {
+    const { manager } = this.requests;
+    const employee = await manager.findOneByOrFail(Users, { id: userId });
+    const { from, to } = correctionPeriod(wibDate(new Date()), await firstDayOf(manager, employee));
+    const [days, pending] = await Promise.all([
+      this.recaps.daysOf(userId, from, to),
+      manager.find(AttendanceCorrection, {
+        select: { id: true, date: true },
+        where: { user_id: userId, status: RequestStatus.PENDING, date: Between(from, to) },
+      }),
+    ]);
+    const pendingDates = new Set(pending.map(({ date }) => date));
+    return days.reverse().map(({ date, status, check_in, check_out, work_mode, holiday, no_check_out }) => ({
+      date,
+      status,
+      check_in: check_in && wibTime(check_in),
+      check_out: check_out && wibTime(check_out),
+      work_mode,
+      holiday,
+      no_check_out,
+      is_pending: pendingDates.has(date),
+    }));
   }
 
   protected async check(manager: EntityManager, employee: Users, data: CreateCorrectionDto): Promise<void> {
