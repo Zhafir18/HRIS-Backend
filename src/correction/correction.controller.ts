@@ -21,6 +21,12 @@ export class CorrectionController {
     return this.corrections.findMine(req.user.userId, query);
   }
 
+  /** Own attendance, to choose the day to correct. */
+  @Get('days')
+  findDays(@Req() req) {
+    return this.corrections.days(req.user.userId);
+  }
+
   // Department heads; the service checks which one.
   @Get('team')
   findTeam(@Req() req, @Query() query: RequestListQueryDto) {
