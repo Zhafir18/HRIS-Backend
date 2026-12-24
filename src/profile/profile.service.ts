@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, LessThanOrEqual, Repository } from 'typeorm';
+import { In, IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import { addDays, wibDate } from 'src/common/wib-time';
 import { EmployeeProfile } from 'src/entity/employee-profile.entity';
 import { Users } from 'src/entity/users.entity';
@@ -19,6 +19,10 @@ const toView = (user_id: string, profile: EmployeeProfile | null) => ({
   contract_type: profile?.contract_type ?? null,
   contract_end: profile?.contract_end ?? null,
   base_salary: profile?.base_salary ?? null,
+  tax_status: profile?.tax_status ?? null,
+  bpjs_health: profile?.bpjs_health ?? true,
+  bpjs_employment: profile?.bpjs_employment ?? true,
+  bpjs_pension: profile?.bpjs_pension ?? true,
 });
 
 @Injectable()
@@ -35,6 +39,13 @@ export class ProfileService {
       throw new NotFoundException('Employee not found');
     }
     return toView(userId, profile);
+  }
+
+  /** Like find, for employees that are known to exist. */
+  async findMany(userIds: string[]) {
+    const profiles = await this.profiles.findBy({ user_id: In(userIds) });
+    const byUser = new Map(profiles.map((profile) => [profile.user_id, profile]));
+    return new Map(userIds.map((id) => [id, toView(id, byUser.get(id) ?? null)]));
   }
 
   async save(userId: string, changes: UpdateProfileDto) {

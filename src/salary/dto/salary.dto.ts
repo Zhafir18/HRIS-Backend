@@ -1,7 +1,11 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  Equals,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -17,12 +21,9 @@ import {
 } from 'class-validator';
 import { MAX_AMOUNT } from 'src/common/decimal';
 import { Trim } from 'src/common/trim.decorator';
-import { SalaryItemType, SalaryStatus } from '../../entity/salary.entity';
+import { SalaryItemKind, SalaryItemType, SalaryStatus } from '../../entity/salary.entity';
 
-export class SalaryDraftQueryDto {
-  @IsUUID()
-  user_id: string;
-
+export class SalaryMonthDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -34,6 +35,11 @@ export class SalaryDraftQueryDto {
   @Min(2000)
   @Max(2099)
   year: number;
+}
+
+export class SalaryDraftQueryDto extends SalaryMonthDto {
+  @IsUUID()
+  user_id: string;
 }
 
 export class SalaryItemDto {
@@ -50,6 +56,11 @@ export class SalaryItemDto {
   @Min(0.01)
   @Max(MAX_AMOUNT)
   amount: number;
+
+  /** Marks a deduction that lowers the taxed income. The other kinds are made by the server. */
+  @IsOptional()
+  @Equals(SalaryItemKind.ATTENDANCE)
+  kind?: SalaryItemKind.ATTENDANCE;
 }
 
 /** Older clients send only the net `amount`; now it is a base salary with lines. */
@@ -91,6 +102,62 @@ export class CreateSalaryDto {
   @IsOptional()
   @IsEnum(SalaryStatus)
   status?: SalaryStatus;
+
+  /** Let the server add the BPJS and PPh 21 lines. */
+  @IsOptional()
+  @IsBoolean()
+  auto_statutory?: boolean;
+
+  /** The last slip of someone who leaves: PPh 21 is settled for the year. */
+  @IsOptional()
+  @IsBoolean()
+  is_final?: boolean;
+
+  /** The net pay the Admin saw. Another result is refused instead of saved. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  expected_net?: number;
+}
+
+export class PreviewSalaryDto extends SalaryDraftQueryDto {
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(MAX_AMOUNT)
+  base_salary: number;
+
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => SalaryItemDto)
+  items: SalaryItemDto[];
+
+  @IsOptional()
+  @IsBoolean()
+  is_final?: boolean;
+}
+
+export class BulkDraftQueryDto extends SalaryMonthDto {
+  @IsOptional()
+  @IsUUID()
+  department_id?: string;
+}
+
+export class BulkRowDto {
+  @IsUUID()
+  user_id: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  expected_net: number;
+}
+
+export class CreateBulkSalaryDto extends SalaryMonthDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(25)
+  @ArrayUnique((row: BulkRowDto) => row.user_id)
+  @ValidateNested({ each: true })
+  @Type(() => BulkRowDto)
+  rows: BulkRowDto[];
 }
 
 export class UpdateSalaryStatusDto {

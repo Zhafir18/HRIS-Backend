@@ -1,9 +1,9 @@
-import { SalaryAttendance, SalaryItem, SalaryItemType } from 'src/entity/salary.entity';
+import { SalaryAttendance, SalaryItem, SalaryItemKind, SalaryItemType } from 'src/entity/salary.entity';
 
 const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
 /** Amounts have at most 2 decimals; whole cents add up exactly, fractions do not. */
-const toCents = (amount: number): number => Math.round(amount * 100);
+export const toCents = (amount: number): number => Math.round(amount * 100);
 
 /** Lines to start from, in whole rupiah. The Admin can change them before saving. */
 export function suggestedItems(base: number, overtimeRate: number, attendance: SalaryAttendance): SalaryItem[] {
@@ -18,7 +18,7 @@ export function suggestedItems(base: number, overtimeRate: number, attendance: S
   const deduction = (label: string, days: number): SalaryItem => {
     const before = upTo(counted);
     counted += days;
-    return { type: DEDUCTION, label: `${label} (${count(days, 'day')})`, amount: upTo(counted) - before };
+    return { type: DEDUCTION, label: `${label} (${count(days, 'day')})`, amount: upTo(counted) - before, kind: SalaryItemKind.ATTENDANCE };
   };
 
   return [

@@ -8,6 +8,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { decimalAsNumber } from 'src/common/decimal';
+import type { TaxStatus } from './employee-profile.entity';
 import { Users } from './users.entity';
 
 export enum SalaryStatus {
@@ -20,10 +21,31 @@ export enum SalaryItemType {
   DEDUCTION = 'DEDUCTION',
 }
 
+export enum SalaryItemKind {
+  /** Pay not earned because of absence. Lowers the taxed income. */
+  ATTENDANCE = 'ATTENDANCE',
+  BPJS = 'BPJS',
+  TAX = 'TAX',
+}
+
 export interface SalaryItem {
   type: SalaryItemType;
   label: string;
   amount: number;
+  /** Missing for lines someone added by hand. */
+  kind?: SalaryItemKind;
+}
+
+/** Kept for the yearly PPh 21 calculation at the end of the year. */
+export interface SalaryTax {
+  status: TaxStatus;
+  is_final: boolean;
+  /** With the tax allowance and the taxed company share of BPJS. */
+  gross: number;
+  /** JHT and JP paid by the employee. */
+  pension: number;
+  /** Below zero when tax was paid back. */
+  withheld: number;
 }
 
 /** Attendance of the month as it was when the slip was made. */
@@ -64,6 +86,10 @@ export class Salary {
 
   @Column({ type: 'jsonb', nullable: true })
   attendance: SalaryAttendance | null;
+
+  /** Null when the tax was not calculated by the app. */
+  @Column({ type: 'jsonb', nullable: true })
+  tax: SalaryTax | null;
 
   @Column({ type: 'timestamp', nullable: true })
   paid_at: Date | null;

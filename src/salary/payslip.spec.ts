@@ -1,5 +1,5 @@
 import { netAmount, rupiah, suggestedItems } from './payslip';
-import { SalaryItemType } from 'src/entity/salary.entity';
+import { SalaryItemKind, SalaryItemType } from 'src/entity/salary.entity';
 
 const { EARNING, DEDUCTION } = SalaryItemType;
 const attendance = (changes: object = {}) => ({
@@ -18,8 +18,8 @@ describe('payslip', () => {
     expect(suggestedItems(5_000_000, 30_000, attendance({ late: 3 }))).toEqual([]);
     expect(suggestedItems(0, 0, attendance({ absent: 2, overtime_hours: 3 }))).toEqual([]);
     expect(suggestedItems(5_000_000, 30_000, attendance({ absent: 2, unpaid_leave: 1, overtime_hours: 2.5 }))).toEqual([
-      { type: DEDUCTION, label: 'Absent (2 days)', amount: 454_545 },
-      { type: DEDUCTION, label: 'Unpaid leave (1 day)', amount: 227_273 },
+      { type: DEDUCTION, label: 'Absent (2 days)', amount: 454_545, kind: SalaryItemKind.ATTENDANCE },
+      { type: DEDUCTION, label: 'Unpaid leave (1 day)', amount: 227_273, kind: SalaryItemKind.ATTENDANCE },
       { type: EARNING, label: 'Overtime (2.5 hours)', amount: 75_000 },
     ]);
   });

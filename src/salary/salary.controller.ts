@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  HttpCode,
   Post,
   Body,
   Patch,
@@ -14,7 +15,14 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { SalaryService } from './salary.service';
-import { CreateSalaryDto, SalaryDraftQueryDto, UpdateSalaryStatusDto } from './dto/salary.dto';
+import {
+  BulkDraftQueryDto,
+  CreateBulkSalaryDto,
+  CreateSalaryDto,
+  PreviewSalaryDto,
+  SalaryDraftQueryDto,
+  UpdateSalaryStatusDto,
+} from './dto/salary.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { RolesDecorator } from '../auth/roles.decorator';
@@ -48,6 +56,25 @@ export class SalaryController {
   @RolesDecorator('Admin')
   draft(@Query() query: SalaryDraftQueryDto) {
     return this.salaryService.draft(query);
+  }
+
+  @Post('preview')
+  @HttpCode(200)
+  @RolesDecorator('Admin')
+  preview(@Body() data: PreviewSalaryDto) {
+    return this.salaryService.preview(data);
+  }
+
+  @Get('bulk-draft')
+  @RolesDecorator('Admin')
+  bulkDraft(@Query() query: BulkDraftQueryDto) {
+    return this.salaryService.bulkDraft(query);
+  }
+
+  @Post('bulk')
+  @RolesDecorator('Admin')
+  createBulk(@Body() data: CreateBulkSalaryDto) {
+    return this.salaryService.createBulk(data);
   }
 
   @Get(':id/pdf')

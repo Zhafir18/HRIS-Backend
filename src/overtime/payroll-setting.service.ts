@@ -13,13 +13,20 @@ export class PayrollSettingService {
     private readonly settings: Repository<PayrollSetting>,
   ) {}
 
-  async get(): Promise<{ overtime_rate: number }> {
-    const row = await this.settings.findOneBy({ id: ONLY_ROW });
-    return { overtime_rate: row?.overtime_rate ?? 0 };
+  async get() {
+    // A row that was not saved yet has the defaults of the columns.
+    if (!(await this.settings.existsBy({ id: ONLY_ROW }))) {
+      await this.settings.createQueryBuilder().insert().values({ id: ONLY_ROW }).orIgnore().execute();
+    }
+    const { overtime_rate, health_wage_cap, pension_wage_cap, jkk_rate } = await this.settings.findOneByOrFail({
+      id: ONLY_ROW,
+    });
+    return { overtime_rate, health_wage_cap, pension_wage_cap, jkk_rate };
   }
 
-  async save({ overtime_rate }: PayrollSettingsDto): Promise<{ overtime_rate: number }> {
-    await this.settings.upsert({ id: ONLY_ROW, overtime_rate }, ['id']);
+  /** Settings that are left out keep their value. */
+  async save(changes: PayrollSettingsDto) {
+    await this.settings.upsert({ id: ONLY_ROW, ...changes }, ['id']);
     return this.get();
   }
 }
