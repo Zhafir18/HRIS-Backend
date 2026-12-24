@@ -282,6 +282,8 @@ export class AttendanceService {
   async findFiltered(
     query: {
       search?: string;
+      department_id?: string;
+      work_mode?: string;
       username?: string;
       userId?: string;
       user_id?: string;
@@ -305,9 +307,17 @@ export class AttendanceService {
     }
 
     if (query.search) {
-      qb.andWhere('user.username ILIKE :search', {
+      qb.andWhere('(user.username ILIKE :search OR user.email ILIKE :search)', {
         search: containsPattern(query.search),
       });
+    }
+
+    if (query.department_id) {
+      qb.andWhere('user.department_id = :department_id', { department_id: query.department_id });
+    }
+
+    if (query.work_mode) {
+      qb.andWhere('attendance.work_mode = :work_mode', { work_mode: query.work_mode });
     }
 
     if (query.username) {

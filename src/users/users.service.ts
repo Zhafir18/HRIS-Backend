@@ -1,10 +1,14 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Users } from 'src/entity/users.entity';
-import { EntityManager, IsNull, Not, Raw, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Not, Raw, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { containsPattern } from 'src/common/like';
 import { PaginatedResult } from 'src/common/pagination.dto';
+import { wibDate } from 'src/common/wib-time';
+import { EmployeeProfile } from 'src/entity/employee-profile.entity';
+import { contractEndRange } from 'src/profile/profile-rules';
+import { UserListQueryDto } from './dto/users.dto';
 
 // Any fixed number will do, as long as no other advisory lock uses it.
 const EMAIL_LOCK = 7_201_001;
@@ -18,10 +22,6 @@ export class UsersService {
     @InjectRepository(Users)
     private readonly usersRepository: Repository<Users>,
   ) {}
-
-  findAll(page: number = 1, limit: number = 10): Promise<PaginatedResult<Users>> {
-    return this.findFiltered({}, page, limit);
-  }
 
   async findByEmail(email: string): Promise<Users | null> {
     const users = await this.usersRepository.find({
@@ -120,18 +120,12 @@ export class UsersService {
       throw new NotFoundException(`User with id ${id} not found`);
   }
 
+  /** Rows also have the end of the contract, so this list is only for an Admin. */
   async findFiltered(
-    query: {
-      username?: string;
-      email?: string;
-      roleId?: string;
-      search?: string;
-    },
+    query: Partial<UserListQueryDto>,
     page: number = 1,
     limit: number = 10,
-  ): Promise<PaginatedResult<Users>> {
-    const skip = (page - 1) * limit;
-
+  ): Promise<PaginatedResult<Users & { contract_end: string | null }>> {
     const qb = this.usersRepository
       .createQueryBuilder('user')
       .leftJoinAndSelect('user.role', 'role')
@@ -144,26 +138,46 @@ export class UsersService {
     if (query.email)
       qb.andWhere('user.email ILIKE :email', { email: containsPattern(query.email) });
     if (query.roleId) qb.andWhere('role.id = :roleId', { roleId: query.roleId });
+    if (query.department_id) {
+      qb.andWhere('user.department_id = :department_id', { department_id: query.department_id });
+    }
     if (query.search) {
       qb.andWhere(
         '(user.username ILIKE :search OR user.email ILIKE :search)',
         { search: containsPattern(query.search) },
       );
     }
+    if (query.contract) {
+      const { from, to } = contractEndRange(query.contract, wibDate(new Date()));
+      qb.innerJoin(EmployeeProfile, 'profile', 'profile.user_id = user.id AND profile.contract_end <= :to', { to });
+      if (from) qb.andWhere('profile.contract_end >= :from', { from });
+      qb.orderBy('profile.contract_end', 'ASC');
+    }
 
-    const [data, total] = await qb
-      .orderBy('user.username', 'ASC')
+    const [users, total] = await qb
+      .addOrderBy('user.username', 'ASC')
       .addOrderBy('user.id', 'ASC')
-      .skip(skip)
-      .take(limit)
+      // Every join has at most one row per user, so rows can be counted off directly.
+      .offset((page - 1) * limit)
+      .limit(limit)
       .getManyAndCount();
 
     return {
-      data,
+      data: await this.withContractEnd(users),
       total,
       page,
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  private async withContractEnd(users: Users[]) {
+    // Nothing else of the profile, which also has the salary.
+    const profiles = await this.usersRepository.manager.find(EmployeeProfile, {
+      select: { id: true, user_id: true, contract_end: true },
+      where: { user_id: In(users.map(({ id }) => id)) },
+    });
+    const ends = new Map(profiles.map(({ user_id, contract_end }) => [user_id, contract_end]));
+    return users.map((user) => Object.assign(user, { contract_end: ends.get(user.id) ?? null }));
   }
 }

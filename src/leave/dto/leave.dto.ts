@@ -11,7 +11,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { PageQueryDto } from 'src/common/pagination.dto';
+import { DatedListQueryDto, EmployeeListQueryDto } from 'src/common/list-filter';
 import { LeaveType, LeaveStatus } from 'src/entity/leave-request.entity';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,17 +44,18 @@ export class UpdateLeaveStatusDto {
   admin_notes?: string;
 }
 
-export class LeaveListQueryDto extends PageQueryDto {
+/** from and to select leave that has at least one day in the period. */
+export class LeaveListQueryDto extends DatedListQueryDto {
   @IsEnum(LeaveStatus)
   @IsOptional()
   status?: LeaveStatus;
+
+  @IsEnum(LeaveType)
+  @IsOptional()
+  type?: LeaveType;
 }
 
-export class AllowanceListQueryDto extends PageQueryDto {
-  @IsString()
-  @IsOptional()
-  search?: string;
-}
+export class AllowanceListQueryDto extends EmployeeListQueryDto {}
 
 export class UpdateAllowanceDto {
   @IsInt()

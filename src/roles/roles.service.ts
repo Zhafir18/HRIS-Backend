@@ -51,12 +51,14 @@ export class RolesService {
   ): Promise<PaginatedResult<Roles>> {
     const skip = (page - 1) * limit;
 
-    const qb = this.rolesRepository.createQueryBuilder('role');
+    const qb = this.rolesRepository.createQueryBuilder('role').where('role.deleted_at IS NULL');
 
     if (query.name)
-      qb.where('role.name LIKE :name', { name: `%${query.name}%` });
+      qb.andWhere('role.name LIKE :name', { name: `%${query.name}%` });
 
     const [data, total] = await qb
+      .orderBy('role.name', 'ASC')
+      .addOrderBy('role.id', 'ASC')
       .skip(skip)
       .take(limit)
       .getManyAndCount();

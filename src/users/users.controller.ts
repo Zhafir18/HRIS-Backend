@@ -13,11 +13,10 @@ import {
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { Users } from 'src/entity/users.entity';
-import { PaginatedResult } from 'src/common/pagination.dto';
 import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { RolesDecorator } from 'src/auth/roles.decorator';
-import { CreateUserDto, UpdateUserDto } from './dto/users.dto';
+import { CreateUserDto, UpdateUserDto, UserListQueryDto } from './dto/users.dto';
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
@@ -25,24 +24,8 @@ export class UsersController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @RolesDecorator('Admin')
   @Get()
-  findAll(
-    @Query()
-    query: {
-      username?: string;
-      email?: string;
-      roleId?: string;
-      search?: string;
-      page?: string;
-      limit?: string;
-    },
-  ): Promise<PaginatedResult<Users>> {
-    const page = parseInt(query.page || '1', 10);
-    const limit = parseInt(query.limit || '10', 10);
-
-    if (query.username || query.email || query.roleId || query.search) {
-      return this.usersService.findFiltered(query, page, limit);
-    }
-    return this.usersService.findAll(page, limit);
+  findAll(@Query() query: UserListQueryDto) {
+    return this.usersService.findFiltered(query, query.page, query.limit);
   }
 
   @UseGuards(JwtAuthGuard)

@@ -4,18 +4,20 @@ import { UsersService } from './users.service';
 describe('UsersService', () => {
   it('pages users in a stable order: username, then id', async () => {
     const qb: any = {};
-    for (const method of ['leftJoinAndSelect', 'andWhere', 'orderBy', 'addOrderBy', 'skip', 'take']) {
+    for (const method of ['leftJoinAndSelect', 'andWhere', 'addOrderBy', 'offset', 'limit']) {
       qb[method] = jest.fn(() => qb);
     }
     qb.getManyAndCount = jest.fn().mockResolvedValue([[], 25]);
-    const service = new UsersService({ createQueryBuilder: () => qb } as any);
+    const service = new UsersService({ createQueryBuilder: () => qb, manager: { find: async () => [] } } as any);
 
-    await expect(service.findAll(2, 10)).resolves.toMatchObject({ total: 25, totalPages: 3 });
+    await expect(service.findFiltered({}, 2, 10)).resolves.toMatchObject({ total: 25, totalPages: 3 });
 
-    expect(qb.orderBy).toHaveBeenCalledWith('user.username', 'ASC');
-    expect(qb.addOrderBy).toHaveBeenCalledWith('user.id', 'ASC');
-    expect(qb.skip).toHaveBeenCalledWith(10);
-    expect(qb.take).toHaveBeenCalledWith(10);
+    expect(qb.addOrderBy.mock.calls).toEqual([
+      ['user.username', 'ASC'],
+      ['user.id', 'ASC'],
+    ]);
+    expect(qb.offset).toHaveBeenCalledWith(10);
+    expect(qb.limit).toHaveBeenCalledWith(10);
   });
 
   it('does not find deleted accounts for login or password reset', async () => {

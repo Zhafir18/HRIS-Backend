@@ -7,10 +7,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, IsNull, LessThanOrEqual, MoreThanOrEqual, Not, Repository } from 'typeorm';
+import { EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { LeaveRequest, LeaveStatus, LeaveType } from 'src/entity/leave-request.entity';
 import { Department } from 'src/entity/department.entity';
 import { Users } from 'src/entity/users.entity';
+import { searchedUsers } from 'src/common/list-filter';
 import { PaginatedResult } from 'src/common/pagination.dto';
 import { NotificationService } from 'src/notification/notification.service';
 import { CreateLeaveRequestDto, LeaveListQueryDto, LeavePeriodDto, UpdateLeaveStatusDto } from './dto/leave.dto';
@@ -96,7 +97,8 @@ export class LeaveService {
   }
 
   async findAll(query: LeaveListQueryDto) {
-    return this.withAlsoOff(await this.list({}, query));
+    const { department_id } = query;
+    return this.withAlsoOff(await this.list(department_id ? { user: { department_id } } : {}, query));
   }
 
   async findTeam(actor: LeaveActor, query: LeaveListQueryDto) {
@@ -218,11 +220,18 @@ export class LeaveService {
   }
 
   private async list(
-    where: { user_id?: string; user?: object },
-    { page, limit, status }: LeaveListQueryDto,
+    where: { user_id?: string; user?: FindOptionsWhere<Users> },
+    { page, limit, status, type, search, from, to }: LeaveListQueryDto,
   ): Promise<PaginatedResult<LeaveRequest & { work_days: number }>> {
     const [rows, total] = await this.leaves.findAndCount({
-      where: { ...where, ...(status ? { status } : {}) },
+      where: searchedUsers(search).map((user) => ({
+        ...where,
+        ...(status && { status }),
+        ...(type && { type }),
+        ...(to && { start_date: LessThanOrEqual(to) }),
+        ...(from && { end_date: MoreThanOrEqual(from) }),
+        user: { ...where.user, ...user },
+      })),
       relations: ['user'],
       order: { created_at: 'DESC', id: 'ASC' },
       skip: (page - 1) * limit,
