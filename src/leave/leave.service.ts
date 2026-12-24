@@ -101,6 +101,13 @@ export class LeaveService {
     return this.withAlsoOff(await this.list(department_id ? { user: { department_id } } : {}, query));
   }
 
+  /** Requests with the same details as in a list, in any order. */
+  async findByIds(ids: string[]): Promise<object[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.leaves.find({ where: { id: In(ids) }, relations: ['user'] });
+    return this.addAlsoOff(await this.addWorkDays(rows));
+  }
+
   async findTeam(actor: LeaveActor, query: LeaveListQueryDto) {
     const department = await this.requireHead(actor);
     return this.withAlsoOff(await this.list({ user: this.membersOf(department, actor) }, query));
@@ -129,6 +136,9 @@ export class LeaveService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!leave) throw new NotFoundException('Leave request not found');
+      if (data.expected_status && data.expected_status !== leave.status) {
+        throw new ConflictException('This request has already been decided');
+      }
 
       if (!isAdmin) {
         await this.requireHeadOf(manager, user, actor);
@@ -237,9 +247,8 @@ export class LeaveService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    const holidays = await this.balances.holidayDates();
     return {
-      data: rows.map((leave) => Object.assign(leave, { work_days: workDays(leave, holidays).length })),
+      data: await this.addWorkDays(rows),
       total,
       page,
       limit,
@@ -247,9 +256,18 @@ export class LeaveService {
     };
   }
 
-  /** Adds who else of the department is off, in one query for the whole page. */
+  private async addWorkDays(leaves: LeaveRequest[]) {
+    const holidays = await this.balances.holidayDates();
+    return leaves.map((leave) => Object.assign(leave, { work_days: workDays(leave, holidays).length }));
+  }
+
   private async withAlsoOff<T extends LeaveRequest>(page: PaginatedResult<T>) {
-    const requests = page.data.filter(({ user }) => user.department_id);
+    return { ...page, data: await this.addAlsoOff(page.data) };
+  }
+
+  /** Adds who else of the department is off, in one query for all of them. */
+  private async addAlsoOff<T extends LeaveRequest>(leaves: T[]) {
+    const requests = leaves.filter(({ user }) => user.department_id);
     const approved = requests.length
       ? await this.leaves.find({
           where: requests.map(({ start_date, end_date, user }) => ({
@@ -261,10 +279,7 @@ export class LeaveService {
           relations: ['user'],
         })
       : [];
-    return {
-      ...page,
-      data: page.data.map((leave) => Object.assign(leave, { also_off: alsoOff(leave, approved) })),
-    };
+    return leaves.map((leave) => Object.assign(leave, { also_off: alsoOff(leave, approved) }));
   }
 
   private membersOf(department: Department, actor: LeaveActor) {

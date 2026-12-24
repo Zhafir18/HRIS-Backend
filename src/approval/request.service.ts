@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
-import { DeepPartial, EntityManager, FindOptionsOrder, FindOptionsWhere, IsNull, Not, Repository } from 'typeorm';
+import { DeepPartial, EntityManager, FindOptionsOrder, FindOptionsWhere, In, IsNull, Not, Repository } from 'typeorm';
 import { inPeriod, searchedUsers } from 'src/common/list-filter';
 import { PaginatedResult } from 'src/common/pagination.dto';
 import { Users } from 'src/entity/users.entity';
@@ -59,6 +59,13 @@ export abstract class RequestService<T extends ApprovalRequest> {
 
   findAll(query: RequestListQueryDto) {
     return this.list(query.department_id ? { user: { department_id: query.department_id } } : {}, query);
+  }
+
+  /** Requests with the same details as in a list, in any order. */
+  async findByIds(ids: string[]): Promise<object[]> {
+    if (ids.length === 0) return [];
+    const where = { id: In(ids) } as FindOptionsWhere<T>;
+    return this.withDetails(await this.requests.find({ where }));
   }
 
   async decide(actor: Actor, id: string, { status, review_notes }: DecideRequestDto): Promise<T> {

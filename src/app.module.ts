@@ -40,6 +40,7 @@ import { AnnouncementModule } from './announcement/announcement.module';
 import { ProfileModule } from './profile/profile.module';
 import { CorrectionModule } from './correction/correction.module';
 import { OvertimeModule } from './overtime/overtime.module';
+import { RequestInboxModule } from './request-inbox/request-inbox.module';
 import { WorkScheduleModule } from './work-schedule/work-schedule.module';
 
 // Nilai env selalu berupa string, sehingga "false" harus dipetakan ke false.
@@ -92,6 +93,7 @@ const isEnvTrue = (value?: string): boolean =>
     WorkScheduleModule,
     CorrectionModule,
     OvertimeModule,
+    RequestInboxModule,
     AnnouncementModule,
     ProfileModule,
   ],

@@ -12,6 +12,6 @@ import { PayrollSettingService } from './payroll-setting.service';
   imports: [TypeOrmModule.forFeature([OvertimeRequest, PayrollSetting]), ApprovalModule],
   controllers: [OvertimeController, PayrollSettingController],
   providers: [OvertimeService, PayrollSettingService],
-  exports: [PayrollSettingService],
+  exports: [OvertimeService, PayrollSettingService],
 })
 export class OvertimeModule {}
