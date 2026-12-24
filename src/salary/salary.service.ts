@@ -272,7 +272,7 @@ export class SalaryService {
 
   private checkSeen({ amount, tax }: SlipContent, net: number, withheld: number | null) {
     if (toCents(amount) !== toCents(net) || (tax?.withheld ?? null) !== withheld) {
-      throw new ConflictException('The figures have changed since you opened this. Load them again and check them');
+      throw new ConflictException('The figures have changed since you opened this. Check the new ones and try again');
     }
   }
 
