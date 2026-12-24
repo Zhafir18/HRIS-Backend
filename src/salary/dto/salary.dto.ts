@@ -117,6 +117,11 @@ export class CreateSalaryDto {
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   expected_net?: number;
+
+  /** The PPh 21 the Admin saw; null when there was none. It does not show in the net. */
+  @IsOptional()
+  @IsInt()
+  expected_tax?: number | null;
 }
 
 export class PreviewSalaryDto extends SalaryDraftQueryDto {
@@ -148,6 +153,10 @@ export class BulkRowDto {
 
   @IsNumber({ maxDecimalPlaces: 2 })
   expected_net: number;
+
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  expected_tax: number | null;
 }
 
 export class CreateBulkSalaryDto extends SalaryMonthDto {

@@ -6,7 +6,6 @@ const { EARNING, DEDUCTION } = SalaryItemType;
 const settings = { health_wage_cap: 12_000_000, pension_wage_cap: 11_086_300, jkk_rate: 0.24 };
 const profile = {
   base_salary: null,
-  join_date: '2020-01-01',
   tax_status: TaxStatus.TK0,
   bpjs_health: true,
   bpjs_employment: true,
@@ -21,6 +20,7 @@ const slip = (changes: Partial<StatutoryInput> = {}): StatutoryInput => ({
   isFinal: false,
   profile,
   settings,
+  firstDay: '2020-01-01',
   earlier: [],
   ...changes,
 });
@@ -110,8 +110,22 @@ describe('BPJS and PPh 21 of a slip', () => {
     expect(result.items.map(({ kind }) => kind)).toEqual(Array(3).fill(SalaryItemKind.BPJS));
     expect(result.notices).toEqual([{ code: 'TAX_MONTHS_MISSING', months: [10, 11] }]);
 
-    const joined = { ...profile, join_date: '2027-12-10' };
-    expect(statutoryOf(slip({ month: 12, profile: joined })).notices).toEqual([]);
+    const missing = (firstDay: string) => statutoryOf({ ...december, firstDay, earlier: [] }).notices;
+    expect(missing('2027-12-10')).toEqual([]);
+    expect(missing('2027-10-29')).toEqual([{ code: 'TAX_MONTHS_MISSING', months: [10, 11] }]);
+    // A Saturday: the first working day is in November.
+    expect(missing('2027-10-30')).toEqual([{ code: 'TAX_MONTHS_MISSING', months: [11] }]);
+  });
+
+  it('takes no BPJS from a month without pay', () => {
+    const absence = { type: DEDUCTION, label: 'x', amount: 10_000_000, kind: SalaryItemKind.ATTENDANCE };
+    const result = statutoryOf(slip({ items: [absence] }));
+    expect(result).toMatchObject({ items: [], notices: [{ code: 'NO_BPJS' }], tax: { gross: 0, withheld: 0 } });
+  });
+
+  it('says when the tax status changed during the year', () => {
+    const earlier = months(11, { status: TaxStatus.K1 });
+    expect(statutoryOf(slip({ month: 12, earlier })).notices).toEqual([{ code: 'TAX_STATUS_CHANGED' }]);
   });
 
   it('calculates without a tax status as TK/0 and says so', () => {

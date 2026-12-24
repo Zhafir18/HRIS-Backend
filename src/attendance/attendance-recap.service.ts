@@ -53,6 +53,7 @@ export class AttendanceRecapService {
             // Someone who did not work here that month is left out of the recap.
             summary: summaries.get(id) ?? summarize([], { month, today, overtime: [], ...period }),
             work_days_in_month: workingDays.length,
+            first_day: period.from,
             not_employed: workingDays.filter((date) => !isEmployedOn(date, period)).length,
           },
         ]),

@@ -5,7 +5,6 @@ import { toCents } from './payslip';
 
 export interface StatutoryProfile {
   base_salary: number | null;
-  join_date: string | null;
   tax_status: TaxStatus | null;
   bpjs_health: boolean;
   bpjs_employment: boolean;
@@ -33,6 +32,8 @@ export interface StatutoryInput {
   isFinal: boolean;
   profile: StatutoryProfile;
   settings: StatutorySettings;
+  /** YYYY-MM-DD from which the employee earned money here. */
+  firstDay: string;
   /** Slips of the same year and earlier months. */
   earlier: EarlierSlip[];
 }
@@ -44,7 +45,9 @@ export interface Statutory {
   notices: StatutoryNotice[];
 }
 
-export type StatutoryNotice = { code: 'NO_TAX_STATUS' } | { code: 'TAX_MONTHS_MISSING'; months: number[] };
+export type StatutoryNotice =
+  | { code: 'NO_TAX_STATUS' | 'TAX_STATUS_CHANGED' | 'NO_BPJS' }
+  | { code: 'TAX_MONTHS_MISSING'; months: number[] };
 
 const { EARNING, DEDUCTION } = SalaryItemType;
 const { ATTENDANCE, BPJS, TAX } = SalaryItemKind;
@@ -76,9 +79,11 @@ function bpjsOf(base: number, profile: StatutoryProfile, settings: StatutorySett
 }
 
 /** Earlier months of this year that the employee worked but that have no tax data. */
-function missingMonths({ year, month, profile, earlier }: StatutoryInput): number[] {
-  const joined = profile.join_date ?? '';
-  const first = joined.startsWith(`${year}-`) ? Number(joined.slice(5, 7)) : 1;
+function missingMonths({ year, month, firstDay, earlier }: StatutoryInput): number[] {
+  // Someone who starts on the last weekend of a month has no slip for that month.
+  const start = new Date(firstDay);
+  while ([0, 6].includes(start.getUTCDay())) start.setUTCDate(start.getUTCDate() + 1);
+  const first = start.getUTCFullYear() < year ? 1 : start.getUTCMonth() + 1;
   const known = new Set(earlier.filter(({ tax }) => tax).map((slip) => slip.month));
   return Array.from({ length: month - 1 }, (_, i) => i + 1).filter((m) => m >= first && !known.has(m));
 }
@@ -87,7 +92,6 @@ function missingMonths({ year, month, profile, earlier }: StatutoryInput): numbe
 export function statutoryOf(input: StatutoryInput): Statutory {
   const { base, items, profile, settings, earlier } = input;
   const isFinal = input.isFinal || input.month === DECEMBER;
-  const bpjs = bpjsOf(base, profile, settings);
   const status = profile.tax_status ?? TaxStatus.TK0;
   const notices: StatutoryNotice[] = profile.tax_status ? [] : [{ code: 'NO_TAX_STATUS' }];
 
@@ -95,6 +99,12 @@ export function statutoryOf(input: StatutoryInput): Statutory {
     if (type === EARNING) return total + toCents(amount);
     return kind === ATTENDANCE ? total - toCents(amount) : total;
   }, toCents(base));
+  const fullBpjs = bpjsOf(base, profile, settings);
+  const share = fullBpjs.items.reduce((total, { amount }) => total + toCents(amount), 0);
+  // After a month of unpaid leave there is nothing to take the share from.
+  const isTooLow = share > 0 && paid < share;
+  const bpjs = isTooLow ? { items: [], taxedCompanyShare: 0, pension: 0 } : fullBpjs;
+  if (isTooLow) notices.push({ code: 'NO_BPJS' });
   const gross = Math.max(0, Math.floor(paid / 100) + bpjs.taxedCompanyShare);
 
   const result = (allowance: number, refund = 0): Statutory => ({
@@ -121,6 +131,8 @@ export function statutoryOf(input: StatutoryInput): Statutory {
     return { items: bpjs.items, tax: null, notices: [...notices, { code: 'TAX_MONTHS_MISSING', months }] };
   }
   const known = earlier.flatMap(({ tax }) => (tax ? [tax] : []));
+  // The status of 1 January counts for the whole year.
+  if (known.some((tax) => tax.status !== status)) notices.push({ code: 'TAX_STATUS_CHANGED' });
   const sum = (key: 'gross' | 'pension' | 'withheld') => known.reduce((total, tax) => total + tax[key], 0);
   const year = {
     gross: sum('gross') + gross,

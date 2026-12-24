@@ -31,6 +31,7 @@ type Period = Pick<SalaryDraftQueryDto, 'month' | 'year'>;
 interface SlipContext {
   attendance: SalaryAttendance & { not_employed: number };
   profile: StatutoryProfile;
+  first_day: string;
   settings: StatutorySettings & { overtime_rate: number };
   /** Slips of the same year from earlier months. */
   earlier: EarlierSlip[];
@@ -101,13 +102,13 @@ export class SalaryService {
 
     const rows = users.map(({ id, username, email }) => {
       const user = { id, username, email };
-      if (done.has(id)) return { user, net: null, problem: 'Already has a payslip for this month', notices: [] };
+      if (done.has(id)) return { user, net: null, tax: null, problem: 'Already has a payslip for this month', notices: [] };
       try {
         const { content, notices } = this.suggested(this.contextOf(contexts, id), period);
-        return { user, net: content.amount, problem: null, notices };
+        return { user, net: content.amount, tax: content.tax?.withheld ?? null, problem: null, notices };
       } catch (error) {
         if (!(error instanceof HttpException)) throw error;
-        return { user, net: null, problem: error.message, notices: [] };
+        return { user, net: null, tax: null, problem: error.message, notices: [] };
       }
     });
     return { has_holidays, month_finished, rows };
@@ -118,10 +119,10 @@ export class SalaryService {
     const { contexts } = await this.contextsOf(rows.map(({ user_id }) => user_id), period);
     const created: string[] = [];
     const failed: { user_id: string; reason: string }[] = [];
-    for (const { user_id, expected_net } of rows) {
+    for (const { user_id, expected_net, expected_tax } of rows) {
       try {
         const { content } = this.suggested(this.contextOf(contexts, user_id), period);
-        this.checkNet(content.amount, expected_net);
+        this.checkSeen(content, expected_net, expected_tax);
         await this.insert({ ...content, ...period, user_id, status: SalaryStatus.PENDING });
         created.push(user_id);
       } catch (error) {
@@ -201,8 +202,15 @@ export class SalaryService {
   }
 
   private async contentOf(data: CreateSalaryDto): Promise<{ amount?: number } | SlipContent> {
-    const { user_id, month, year, amount, base_salary, items, auto_statutory, is_final, expected_net } = data;
-    if (base_salary === undefined || items === undefined) return { amount };
+    const { user_id, month, year, amount, base_salary, items, auto_statutory, is_final } = data;
+    const { expected_net, expected_tax } = data;
+    if (!auto_statutory && (is_final || expected_net !== undefined || expected_tax !== undefined)) {
+      throw new BadRequestException('These options need auto_statutory');
+    }
+    if (base_salary === undefined || items === undefined) {
+      if (auto_statutory) throw new BadRequestException('Send a base salary with items');
+      return { amount };
+    }
     if (amount !== undefined) {
       throw new BadRequestException('Send either an amount, or a base salary with items');
     }
@@ -214,7 +222,7 @@ export class SalaryService {
       ? this.calculate(context, { month, year }, base_salary, own, is_final).content
       : { amount: netAmount(base_salary, own), base_salary, items: own, attendance: context.attendance, tax: null };
     this.checkContent(content, context);
-    if (expected_net !== undefined) this.checkNet(content.amount, expected_net);
+    if (expected_net !== undefined) this.checkSeen(content, expected_net, expected_tax ?? null);
     return content;
   }
 
@@ -229,13 +237,23 @@ export class SalaryService {
   }
 
   private calculate(
-    { attendance, profile, settings, earlier }: SlipContext,
+    { attendance, profile, settings, earlier, first_day }: SlipContext,
     { month, year }: Period,
     base: number,
     items: SalaryItem[],
     isFinal = false,
   ): { content: SlipContent; added: SalaryItem[]; notices: StatutoryNotice[] } {
-    const statutory = statutoryOf({ month, year, base, items, isFinal, profile, settings, earlier });
+    const statutory = statutoryOf({
+      month,
+      year,
+      base,
+      items,
+      isFinal,
+      profile,
+      settings,
+      earlier,
+      firstDay: first_day,
+    });
     const all = [...items, ...statutory.items];
     return {
       content: { amount: netAmount(base, all), base_salary: base, items: all, attendance, tax: statutory.tax },
@@ -252,8 +270,8 @@ export class SalaryService {
     if (amount > MAX_AMOUNT) throw new BadRequestException('The net pay is too high');
   }
 
-  private checkNet(net: number, expected: number) {
-    if (toCents(net) !== toCents(expected)) {
+  private checkSeen({ amount, tax }: SlipContent, net: number, withheld: number | null) {
+    if (toCents(amount) !== toCents(net) || (tax?.withheld ?? null) !== withheld) {
       throw new ConflictException('The figures have changed since you opened this. Load them again and check them');
     }
   }
@@ -275,7 +293,7 @@ export class SalaryService {
       }),
     ]);
     const contexts = new Map<string, SlipContext>();
-    for (const [id, { summary, work_days_in_month, not_employed }] of recap.employees) {
+    for (const [id, { summary, work_days_in_month, not_employed, first_day }] of recap.employees) {
       contexts.set(id, {
         attendance: {
           work_days_in_month,
@@ -288,6 +306,8 @@ export class SalaryService {
           overtime_hours: summary.overtime_hours,
         },
         profile: profiles.get(id)!,
+        // A join date before the account counts: the months in between were paid too.
+        first_day: profiles.get(id)!.join_date ?? first_day,
         settings,
         earlier: earlier.filter((slip) => slip.user_id === id),
       });
