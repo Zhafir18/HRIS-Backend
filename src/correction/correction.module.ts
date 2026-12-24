@@ -11,5 +11,6 @@ import { CorrectionService } from './correction.service';
   imports: [TypeOrmModule.forFeature([AttendanceCorrection]), ApprovalModule, AttendanceModule, WorkScheduleModule],
   controllers: [CorrectionController],
   providers: [CorrectionService],
+  exports: [CorrectionService],
 })
 export class CorrectionModule {}

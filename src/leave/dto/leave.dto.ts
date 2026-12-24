@@ -42,6 +42,11 @@ export class UpdateLeaveStatusDto {
   @IsString()
   @IsOptional()
   admin_notes?: string;
+
+  /** The status the decider saw. If it has changed meanwhile, nothing is decided. */
+  @IsEnum(LeaveStatus)
+  @IsOptional()
+  expected_status?: LeaveStatus;
 }
 
 /** from and to select leave that has at least one day in the period. */

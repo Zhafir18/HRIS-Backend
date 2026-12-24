@@ -21,5 +21,6 @@ import { NotificationModule } from 'src/notification/notification.module';
   ],
   controllers: [LeaveController, LeaveAllowanceController, HolidayController],
   providers: [LeaveService, LeaveBalanceService, LeaveCalendarService, HolidayService],
+  exports: [LeaveService],
 })
 export class LeaveModule {}

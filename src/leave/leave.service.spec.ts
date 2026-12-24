@@ -84,6 +84,15 @@ describe('LeaveService', () => {
       await expect(service.updateStatus(actor('admin'), 'l1', reject)).resolves.toMatchObject(reject);
     });
 
+    it('refuses an admin who has not seen the latest decision', async () => {
+      leave.status = LeaveStatus.REJECTED;
+      const unseen = { ...approve, expected_status: LeaveStatus.PENDING };
+      await expect(service.updateStatus(actor('admin'), 'l1', unseen)).rejects.toThrow(ConflictException);
+
+      leave.status = LeaveStatus.PENDING;
+      await expect(service.updateStatus(actor('admin'), 'l1', unseen)).resolves.toMatchObject(approve);
+    });
+
     it.each([LeaveStatus.PENDING, LeaveStatus.REJECTED])('checks a %s request again on approval', async (status) => {
       leave.status = status;
       overlap = { start_date: '2027-03-01', end_date: '2027-03-01' };
