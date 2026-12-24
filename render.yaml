@@ -51,6 +51,11 @@ services:
       - key: JWT_SECRET_KEY
         generateValue: true
 
+      # ---- Enkripsi data ----
+      # Kunci hilang = data terenkripsi tidak bisa dibaca lagi. Lihat DEPLOY.md.
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
+
       # ---- Chatbot ----
       - key: GEMINI_MODEL
         value: gemini-3.6-flash

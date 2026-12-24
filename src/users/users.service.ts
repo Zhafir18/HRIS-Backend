@@ -34,9 +34,10 @@ export class UsersService {
     return users.find((user) => user.email === email) ?? users[0] ?? null;
   }
 
-  async findByResetToken(token: string): Promise<Users | null> {
+  /** The database only has the hash of the token. */
+  async findByResetToken(tokenHash: string): Promise<Users | null> {
     return this.usersRepository.findOne({
-      where: { reset_password_token: token, deleted_at: IsNull() },
+      where: { reset_password_token: tokenHash, deleted_at: IsNull() },
       select: ['id', 'email', 'password', 'reset_password_expires'],
     });
   }

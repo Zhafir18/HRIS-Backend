@@ -18,6 +18,7 @@ import { TaskComment } from 'src/entity/task-comment.entity';
 import { Task } from 'src/entity/task.entity';
 import { Users } from 'src/entity/users.entity';
 import { WorkSchedule } from 'src/entity/work-schedule.entity';
+import { keyring } from 'src/encryption/cipher';
 import { MIGRATIONS } from './migrations';
 
 export const ENTITIES = [
@@ -51,20 +52,24 @@ const isEnvTrue = (value?: string): boolean => (value ?? '').trim().toLowerCase(
  * tables follow the entities by itself, but it does so by dropping and creating
  * columns, with the data in them. DB_SYNCHRONIZE is therefore no longer read.
  */
-export const databaseOptions = (env: (name: string) => string | undefined): PostgresConnectionOptions => ({
-  type: 'postgres',
-  host: env('DB_HOST'),
-  port: Number(env('DB_PORT')) || 5432,
-  username: env('DB_USERNAME'),
-  password: env('DB_PASSWORD'),
-  database: env('DB_DATABASE'),
-  entities: ENTITIES,
-  synchronize: false,
-  migrations: MIGRATIONS,
-  migrationsRun: true,
-  // Neon (dan sebagian besar Postgres terkelola) mewajibkan SSL.
-  // rejectUnauthorized: false dipakai khusus untuk lingkungan demo karena
-  // menonaktifkan verifikasi sertifikat TLS (rawan MITM). Untuk produksi
-  // nyata, sebaiknya sertifikat diverifikasi (mis. pakai CA Neon).
-  ssl: isEnvTrue(env('DB_SSL')) ? { rejectUnauthorized: false } : undefined,
-});
+export const databaseOptions = (env: (name: string) => string | undefined): PostgresConnectionOptions => {
+  // Before connecting: without the key a migration would leave data that nobody can read or write.
+  keyring();
+  return {
+    type: 'postgres',
+    host: env('DB_HOST'),
+    port: Number(env('DB_PORT')) || 5432,
+    username: env('DB_USERNAME'),
+    password: env('DB_PASSWORD'),
+    database: env('DB_DATABASE'),
+    entities: ENTITIES,
+    synchronize: false,
+    migrations: MIGRATIONS,
+    migrationsRun: true,
+    // Neon (dan sebagian besar Postgres terkelola) mewajibkan SSL.
+    // rejectUnauthorized: false dipakai khusus untuk lingkungan demo karena
+    // menonaktifkan verifikasi sertifikat TLS (rawan MITM). Untuk produksi
+    // nyata, sebaiknya sertifikat diverifikasi (mis. pakai CA Neon).
+    ssl: isEnvTrue(env('DB_SSL')) ? { rejectUnauthorized: false } : undefined,
+  };
+};

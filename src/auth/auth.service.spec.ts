@@ -142,3 +142,24 @@ describe('AuthService.login', () => {
     await expect(service.login(email, 'benar')).resolves.toEqual({ access_token: 'jwt' });
   });
 });
+
+describe('reset password link', () => {
+  const user = { id: 'u1', email: 'a@b.c', reset_password_expires: new Date(Date.now() + 60_000) };
+  const users = { findByEmail: jest.fn(), findByResetToken: jest.fn(), update: jest.fn() };
+  const mail = { sendResetPasswordEmail: jest.fn() };
+
+  it('is not in the database: only a hash that the link leads to', async () => {
+    const service = new AuthService(users as any, {} as any, mail as any, {} as any);
+    users.findByEmail.mockResolvedValue(user);
+    users.findByResetToken.mockResolvedValue(user);
+
+    await service.forgotPassword('a@b.c');
+    const token = mail.sendResetPasswordEmail.mock.calls[0][1] as string;
+    const stored = users.update.mock.calls[0][1].reset_password_token as string;
+    expect(stored).toMatch(/^[0-9a-f]{64}$/);
+    expect(stored).not.toBe(token);
+
+    await service.resetPassword(token, 'baru12345');
+    expect(users.findByResetToken).toHaveBeenCalledWith(stored);
+  });
+});

@@ -77,6 +77,7 @@ jobs:
               -e DB_PASSWORD="${{ secrets.DB_PASSWORD }}" \
               -e DB_DATABASE="${{ secrets.DB_DATABASE }}" \
               -e JWT_SECRET_KEY="${{ secrets.JWT_SECRET_KEY }}" \
+              -e DATA_ENCRYPTION_KEY="${{ secrets.DATA_ENCRYPTION_KEY }}" \
               -e CORS_ORIGIN="${{ secrets.CORS_ORIGIN }}" \
               -e GEMINI_API_KEY="${{ secrets.GEMINI_API_KEY }}" \
               -e TZ="Asia/Jakarta" \
