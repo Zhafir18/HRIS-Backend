@@ -7,6 +7,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { Users } from 'src/entity/users.entity';
+import { encrypted } from 'src/encryption/encrypted';
 
 export enum RequestStatus {
   PENDING = 'PENDING',
@@ -30,13 +31,13 @@ export abstract class ApprovalRequest {
   @Column({ type: 'date' })
   date: string;
 
-  @Column({ type: 'varchar', length: 500 })
+  @Column({ type: 'text', transformer: encrypted.text('request.reason') })
   reason: string;
 
   @Column({ type: 'varchar', length: 20, default: RequestStatus.PENDING })
   status: RequestStatus;
 
-  @Column({ type: 'varchar', length: 500, nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('request.review_notes') })
   review_notes: string | null;
 
   @Column({ type: 'uuid', nullable: true })

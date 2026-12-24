@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { getMetadataArgsStorage } from 'typeorm';
+import { DefaultNamingStrategy, getMetadataArgsStorage } from 'typeorm';
 import { ENTITIES } from 'src/database/options';
 import { encrypted, isEncrypted } from './encrypted';
 
@@ -32,7 +32,10 @@ describe('encrypted columns', () => {
     expect(found.length).toBeGreaterThan(0);
     for (const { target, propertyName, options } of found) {
       const table = tables.find((entry) => entry.target === target);
-      if (table) expect(options.transformer).toMatchObject({ place: `${table.name}.${propertyName}` });
+      if (table) {
+        const name = new DefaultNamingStrategy().tableName((target as { name: string }).name, table.name);
+        expect(options.transformer).toMatchObject({ place: `${name}.${propertyName}` });
+      }
       expect(options.type).toBe('text');
     }
     expect(ENTITIES.length).toBeGreaterThan(0);

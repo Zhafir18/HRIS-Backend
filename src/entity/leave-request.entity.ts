@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, ManyToOne, JoinColumn } from 'typeorm';
 import { Users } from './users.entity';
+import { encrypted } from 'src/encryption/encrypted';
 
 export enum LeaveStatus {
   PENDING = 'PENDING',
@@ -39,7 +40,7 @@ export class LeaveRequest {
   })
   type: LeaveType;
 
-  @Column({ type: 'text' })
+  @Column({ type: 'text', transformer: encrypted.text('leave_request.reason') })
   reason: string;
 
   @Column({
@@ -49,7 +50,7 @@ export class LeaveRequest {
   })
   status: LeaveStatus;
 
-  @Column({ type: 'text', nullable: true })
+  @Column({ type: 'text', nullable: true, transformer: encrypted.text('leave_request.admin_notes') })
   admin_notes: string;
 
   @CreateDateColumn()

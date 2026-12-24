@@ -99,7 +99,7 @@ Tabel dibuat dan diubah lewat **migrasi** di `src/database/migrations`. Setiap m
 
 ### Kunci enkripsi
 
-Gaji, slip gaji, dan kontak pribadi disimpan terenkripsi (AES-256-GCM), dengan kunci di env `DATA_ENCRYPTION_KEY`. Aplikasi tidak menyala tanpa kunci, atau dengan kunci yang tidak cocok dengan data.
+Gaji, slip gaji, kontak pribadi, foto dan lokasi absen, alasan dan catatan pengajuan, serta isi notifikasi disimpan terenkripsi (AES-256-GCM), dengan kunci di env `DATA_ENCRYPTION_KEY`. Aplikasi tidak menyala tanpa kunci, atau dengan kunci yang tidak cocok dengan data.
 
 - **Membuat kunci:** `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
 - **Simpan salinannya** di password manager, terpisah dari backup database. Kunci hilang berarti datanya tidak bisa dibaca lagi. Jangan simpan di repo.

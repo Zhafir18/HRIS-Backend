@@ -7,6 +7,7 @@ import {
   JoinColumn,
 } from 'typeorm';
 import { Users } from './users.entity';
+import { encrypted } from 'src/encryption/encrypted';
 
 @Entity('notification')
 export class Notification {
@@ -23,7 +24,7 @@ export class Notification {
   @Column({ type: 'varchar', length: 255 })
   title: string;
 
-  @Column({ type: 'text' })
+  @Column({ type: 'text', transformer: encrypted.text('notification.message') })
   message: string;
 
   @Column({ type: 'boolean', default: false })
